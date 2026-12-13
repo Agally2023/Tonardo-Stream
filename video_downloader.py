@@ -12,7 +12,9 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
+import urllib.request
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +27,8 @@ except ImportError:
     raise SystemExit('yt-dlp is missing. Run: pip install -U "yt-dlp[default]"')
 
 import cloud
+import convert
+import updater
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
 ANDROID = Path.home() / "storage" / "downloads"   # Termux
@@ -36,18 +40,33 @@ os.environ["PATH"] = str(APP_DIR / "bin") + os.pathsep + os.environ.get("PATH", 
 FFMPEG = shutil.which("ffmpeg") is not None
 ARIA2 = shutil.which("aria2c") is not None
 JOBS = {}
+UPDATE = {"message": ""}
+WINDOW = None
+QUITTING = False
 
 PAGE = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.ico">
 <title>Tornado Stream</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:560px;margin:auto;padding:16px;background:#111;color:#eee}
 input,select,button{width:100%;box-sizing:border-box;font-size:16px;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee}
 button{background:#2563eb;border:0;font-weight:600}
 .job{background:#1c1c1c;border-radius:8px;padding:10px;margin-top:10px;overflow-wrap:anywhere}
-progress{width:100%}
+progress{width:100%;accent-color:#22c55e}
+nav{display:flex;gap:6px}nav button{background:#1c1c1c}nav button.on{background:#16a34a}
+.stage{display:flex;gap:8px;align-items:center;font-size:13px}.stage span{width:90px}
 </style>
 <h2>Tornado Stream</h2>
+<nav><button id="t1" class="on" onclick="tab(1)">Download</button><button id="t2" onclick="tab(2)">Update</button></nav>
+<section id="p2" hidden>
+<p id="version">Version</p>
+<button onclick="check()">Check for updates</button>
+<button id="install" hidden onclick="install()">Download and install</button>
+<p id="upd"></p>
+<button onclick="post('/quit')">Exit Tornado Stream</button>
+</section>
+<section id="p1">
 <input id="url" type="url" placeholder="Paste a video link">
 <select id="q">
 <option value="best">Best quality</option><option value="1080">Up to 1080p</option>
@@ -64,10 +83,27 @@ progress{width:100%}
 <button id="logout" onclick="auth('/logout')">Sign out</button>
 <div id="history"></div></div>
 <div id="list"></div>
+</section>
 <script>
+const $=id=>document.getElementById(id);
+const post=(path,body={})=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
+function tab(n){for(const i of[1,2]){$('p'+i).hidden=i!==n;$('t'+i).className=i===n?'on':''}}
+async function check(){
+  $('upd').textContent='Checking...';
+  const u=await (await fetch('/update')).json();
+  if(u.error){$('upd').textContent=u.error;return}
+  $('version').textContent='Version '+u.current;
+  $('upd').textContent=u.newer?'Version '+u.latest+' is available.':'You have the latest version.';
+  $('install').hidden=!(u.newer&&u.install);
+  if(u.newer&&!u.install)$('upd').textContent+=' Get it from '+u.page;
+}
+async function install(){
+  $('install').hidden=true; await post('/update');
+  const t=setInterval(async()=>{const s=await (await fetch('/progress')).json();
+    $('upd').textContent=s.message; if(s.message.startsWith('Failed'))clearInterval(t)},1000);
+}
 async function me(){
   const m=await (await fetch('/me')).json(); if(!m.enabled)return;
-  const $=id=>document.getElementById(id);
   $('account').hidden=false; $('login').hidden=!!m.email; $('logout').hidden=!m.email;
   $('who').textContent=m.email?'Signed in as '+m.email:'Sign in to download';
   $('history').replaceChildren(...m.history.map(h=>{
@@ -88,13 +124,17 @@ async function go(){
     body:JSON.stringify({url,quality:document.getElementById('q').value})});
   const d=await r.json(); if(d.error){alert(d.error);return}
   const el=document.createElement('div'); el.className='job';
-  const name=document.createElement('div'), bar=document.createElement('progress'), st=document.createElement('small');
-  name.textContent=url; bar.max=100; bar.value=0; el.append(name,bar,st);
+  const name=document.createElement('div'), st=document.createElement('small');
+  name.textContent=url; el.append(name);
+  const [down,conv]=['1. Download','2. Convert'].map(label=>{
+    const row=document.createElement('div'), text=document.createElement('span'), bar=document.createElement('progress');
+    row.className='stage'; text.textContent=label; bar.max=100; bar.value=0; row.append(text,bar); el.append(row); return bar});
+  el.append(st);
   document.getElementById('list').prepend(el);
   document.getElementById('url').value='';
   const t=setInterval(async()=>{
     const j=await (await fetch('/status/'+d.id)).json();
-    name.textContent=j.title||url; bar.value=j.percent; st.textContent=j.message;
+    name.textContent=j.title||url; down.value=j.download; conv.value=j.convert; st.textContent=j.message;
     if(j.done){clearInterval(t);me()}
   },1000);
 }
@@ -118,65 +158,164 @@ def extras(data):
     return headers, clean_title(title) if isinstance(title, str) else ""
 
 
-def options(url, quality, job, turbo, headers, title):
-    def progress(d):
-        job["title"] = title or d.get("info_dict", {}).get("title", "")
-        total = d.get("total_bytes") or d.get("total_bytes_estimate")
-        if d["status"] == "downloading" and total:
-            job["percent"] = d["downloaded_bytes"] * 100 / total
-            job["message"] = f"Downloading {job['percent']:.0f}%"
-        elif d["status"] == "finished":
-            job["message"] = "Processing..."
-
-    # A bare stream is usually called "master" or "index", so prefer the page title.
-    name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title
-            else "%(title).80B [%(id)s]")
+def options(headers, cookies, turbo):
     opts = {
-        "outtmpl": str(OUT / f"{name} {quality}.%(ext)s"),
         "http_headers": headers,
         "noplaylist": True,
-        "progress_hooks": [progress],
+        "playlist_items": "1",
         "quiet": True,
         "noprogress": True,
-        # Streams split into pieces are fetched several at a time.
         "concurrent_fragment_downloads": 8,
+        "fixup": "never",  # stage 2 repairs and converts
     }
+    if cookies:
+        opts["cookiefile"] = str(cookies)
     if turbo:
         # aria2 splits ordinary files across connections, as IDM does.
         opts["external_downloader"] = {"http": "aria2c"}
         opts["external_downloader_args"] = {"aria2c": ["-x8", "-s8", "-k1M"]}
-    if quality == "audio":
-        opts["format"] = "bestaudio/best"
-        if FFMPEG:
-            opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}]
-    else:
-        # A sort preference picks the closest match even if a site lacks that size.
-        if quality != "best":
-            opts["format_sort"] = [f"res:{quality}"]
-        # Merging separate video and audio streams needs ffmpeg.
-        opts["format"] = "bv*+ba/b" if FFMPEG else "b"
     return opts
 
 
-def run(url, quality, job, headers, title):
-    # Some sites refuse multiple connections, so fall back to a normal download.
-    for turbo in ([True, False] if ARIA2 else [False]):
-        if turbo:
-            job["message"] = "Downloading (turbo)..."
+def fetch(url, quality, job, headers, title, cookies, work, turbo):
+    """Stage 1: download the video and audio as they are. Returns (parts, name)."""
+    select = dict(options(headers, cookies, turbo),
+                  format="bestaudio/best" if quality == "audio" else "bv*+ba/b")
+    if quality not in ("best", "audio"):
+        select["format_sort"] = [f"res:{quality}"]
+    with yt_dlp.YoutubeDL(select) as ydl:
+        info = ydl.extract_info(url, download=False)
+    if "entries" in info:
+        info = next(iter(info["entries"]), None)
+        if not info:
+            raise RuntimeError("No video was found on this page.")
+    chosen = info.get("requested_formats") or [info]
+    ids = [f["format_id"] for f in chosen]
+    job["title"] = title or info.get("title") or url
+    # A bare stream is usually called "master" or "index", so prefer the page title.
+    name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title else
+            clean_title(f"{info.get('title') or 'video'}") + f" [{clean_title(str(info.get('id')))[:20]}]")
+    part = {"n": 0}
+
+    def progress(d):
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if d["status"] == "finished":
+            part["n"] += 1
+            job["download"] = part["n"] * 100 / len(ids)
+        elif total:
+            done = (part["n"] + d.get("downloaded_bytes", 0) / total) * 100 / len(ids)
+            job["download"] = min(99, done)
+            job["message"] = f"Downloading {job['download']:.0f}%"
+
+    get = dict(options(headers, cookies, turbo), format=",".join(ids),
+               outtmpl=str(work / "part.%(format_id)s.%(ext)s"), progress_hooks=[progress])
+    with yt_dlp.YoutubeDL(get) as ydl:
+        ydl.extract_info(url, download=True)
+    parts = sorted(p for p in work.iterdir()
+                   if p.name.startswith("part.") and p.suffix not in (".part", ".ytdl", ".aria2"))
+    if not parts:
+        raise RuntimeError("Nothing was downloaded.")
+    return parts, f"{name} {quality}"
+
+
+def explain(error):
+    text = re.sub(r"\x1b\[[0-9;]*m", "", str(error))
+    if "Unsupported URL" in text:
+        return ("This page cannot be read from its link alone. Open it in your browser, play "
+                "the video and click the green Tornado Stream button.")
+    if "DRM" in text:
+        return "This video is copy-protected (DRM) and cannot be downloaded."
+    return text
+
+
+def cookie_file(cookies, path):
+    """Write the browser's cookies for this video, so the site sees the same session."""
+    lines = ["# Netscape HTTP Cookie File"]
+    for c in cookies[:200]:
+        row = [c.get("domain", ""), "TRUE" if str(c.get("domain", "")).startswith(".") else "FALSE",
+               c.get("path", "/"), "TRUE" if c.get("secure") else "FALSE",
+               str(int(c.get("expirationDate") or 0)), c.get("name", ""), c.get("value", "")]
+        if all(isinstance(v, str) and v.isprintable() for v in row):
+            lines.append("\t".join(row))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
+    OUT.mkdir(parents=True, exist_ok=True)
+    error = ""
+    with tempfile.TemporaryDirectory(dir=OUT, prefix=".working-", ignore_cleanup_errors=True) as tmp:
+        jar = cookie_file(cookies, Path(tmp) / "cookies.txt") if cookies else None
+        # The page first, then the video streams the browser saw on it.
+        sources = [(url, headers)] + [(f["url"], {**headers, "Referer": f.get("referer") or url})
+                                      for f in fallbacks]
+        # Some sites refuse multiple connections, so each is also tried without turbo.
+        attempts = [(u, h, t) for u, h in sources for t in ([True, False] if ARIA2 else [False])]
+        for n, (source, head, turbo) in enumerate(attempts):
+            work = Path(tmp) / str(n)
+            work.mkdir()
+            job.update(download=0, message="Finding the video...")
+            try:
+                parts, name = fetch(source, quality, job, head, title, jar, work, turbo)
+            except Exception as e:
+                error = error or explain(e)  # the page's own error is the clearest
+                continue
+            try:
+                convert_stage(parts, name, quality, job, url)
+            except Exception as e:
+                error = explain(e)
+                break
+            return job.update(done=True)
+    job.update(message=f"Failed: {error}", done=True)
+
+
+def convert_stage(parts, name, quality, job, url):
+    job.update(download=100, message="Converting...")
+
+    def progress(percent):
+        job.update(convert=percent, message=f"Converting {percent:.0f}%")
+
+    if FFMPEG:
+        _, note = convert.finish(parts, name, quality, OUT, progress)
+    else:
+        for p in parts:
+            convert.keep(p, OUT, name)
+        note = " (ffmpeg is missing, so nothing was converted)"
+    job.update(convert=100, message=f"Saved in {OUT}{note}")
+    if cloud.ENABLED:
         try:
-            with yt_dlp.YoutubeDL(options(url, quality, job, turbo, headers, title)) as ydl:
-                info = ydl.extract_info(url, download=True)
-            job.update(title=title or info.get("title", url), percent=100,
-                       message=f"Saved in {OUT}")
-            if cloud.ENABLED:
-                try:
-                    cloud.add(url, job["title"], quality)
-                except Exception:  # the file is saved even if history fails
-                    job["message"] += " (history not recorded)"
-            break
-        except Exception as e:
-            job["message"] = f"Failed: {e}" if not turbo else "Retrying..."
-    job["done"] = True
+            cloud.add(url, job["title"], quality)
+        except Exception:  # the file is saved even if history fails
+            job["message"] += " (history not recorded)"
+
+
+def web_url(value):
+    return isinstance(value, str) and urlparse(value).scheme in ("http", "https")
+
+
+def self_update():
+    try:
+        updater.install(lambda p: UPDATE.update(message=f"Downloading update {p:.0f}%"))
+        UPDATE["message"] = "Follow the installer window."
+        threading.Timer(2, quit_app).start()  # the installer replaces this program
+    except Exception as e:
+        UPDATE["message"] = f"Failed: {e}"
+
+
+def quit_app():
+    global QUITTING
+    QUITTING = True
+    if WINDOW:
+        WINDOW.destroy()
+    os._exit(0)
+
+
+def show_window():
+    if WINDOW:
+        WINDOW.restore()
+        WINDOW.show()
+    else:
+        webbrowser.open(f"http://{HOST}:{PORT}")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -200,6 +339,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Forbidden"}, 403)
         if self.path == "/":
             return self.send(PAGE, kind="text/html")
+        if self.path == "/icon.ico":
+            icon = APP_DIR / ("icon.ico" if getattr(sys, "frozen", False) else "windows/icon.ico")
+            data = icon.read_bytes() if icon.exists() else b""
+            self.send_response(200)
+            self.send_header("Content-Type", "image/x-icon")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
+        if self.path == "/about":
+            return self.send({"version": updater.VERSION, "ffmpeg": FFMPEG, "aria2": ARIA2})
+        if self.path == "/progress":
+            return self.send(UPDATE)
+        if self.path == "/update":
+            try:
+                return self.send(updater.latest())
+            except Exception:
+                return self.send({"error": "Could not check for updates. No release or no internet."})
         if self.path == "/me":
             email, rows = cloud.session.get("email", ""), []
             if email:
@@ -231,6 +387,13 @@ class Handler(BaseHTTPRequestHandler):
         # Requiring JSON stops other websites from silently submitting links.
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "Forbidden"}, 403)
+        if self.path in ("/show", "/quit", "/update"):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path == "/update" and not updater.CAN_INSTALL:
+                return self.send({"error": "Only the installed Windows app can update itself."}, 400)
+            action = {"/show": show_window, "/quit": quit_app, "/update": self_update}[self.path]
+            threading.Timer(0.3, action).start()
+            return self.send({})
         if self.path in ("/login", "/signup", "/logout"):
             return self.account()
         if cloud.ENABLED and not cloud.session:
@@ -240,36 +403,76 @@ class Handler(BaseHTTPRequestHandler):
             url, quality = data["url"], data["quality"]
             assert urlparse(url).scheme in ("http", "https")
             assert quality in ("best", "1080", "720", "480", "audio")
+            fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:3]
+            cookies = [c for c in data.get("cookies", []) if isinstance(c, dict)]
         except Exception:
             return self.send({"error": "Enter a valid http or https link."}, 400)
         job_id = uuid.uuid4().hex
-        JOBS[job_id] = {"title": "", "percent": 0, "message": "Starting...", "done": False}
-        threading.Thread(target=run, args=(url, quality, JOBS[job_id], *extras(data)),
-                         daemon=True).start()
+        JOBS[job_id] = {"title": "", "download": 0, "convert": 0, "message": "Starting...", "done": False}
+        threading.Thread(target=run, daemon=True,
+                         args=(url, quality, JOBS[job_id], *extras(data), fallbacks, cookies)).start()
         self.send({"id": job_id})
 
 
-if __name__ == "__main__":
+def main():
+    global WINDOW
+    # The packaged app has no console, so keep its messages in a log file.
+    if sys.stdout is None or sys.stderr is None:
+        sys.stdout = sys.stderr = open(Path(tempfile.gettempdir()) / "TornadoStream.log", "a",
+                                       encoding="utf-8", buffering=1)
     OUT.mkdir(parents=True, exist_ok=True)
     address = f"http://{HOST}:{PORT}"
+    background = "--background" in sys.argv  # used when Windows starts the app at sign-in
+    headless = bool(os.environ.get("NO_BROWSER"))
     # On Windows, address reuse would let a second copy take the same port.
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
     try:
         server = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError:
-        print(f"Tornado Stream is already running at {address}")
-        webbrowser.open(address)
-        raise SystemExit
-    print(f"Open {address}  (Ctrl+C to stop)\nSaving to {OUT}")
-    if not FFMPEG:
-        print("ffmpeg not found: quality may be limited and audio won't convert to MP3.")
-    if not ARIA2:
-        print("aria2 not found: turbo mode is off.")
-    # --background is used when Windows starts the app at sign-in.
-    if not (os.environ.get("NO_BROWSER") or "--background" in sys.argv):
+        # Already running: ask that copy to show its window.
+        if not background:
+            try:
+                request = urllib.request.Request(address + "/show", b"{}",
+                                                 {"Content-Type": "application/json"})
+                urllib.request.urlopen(request, timeout=5).close()
+            except OSError:
+                webbrowser.open(address)
+        return
+    print(f"{address}  Saving to {OUT}", flush=True)
+    webview = None
+    if not headless:
+        try:
+            import webview
+        except ImportError:
+            pass
+    if webview:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            WINDOW = webview.create_window("Tornado Stream", address, width=520, height=720,
+                                           hidden=background)
+
+            def closing():
+                # Closing only hides the window, so the browser button keeps working.
+                if not QUITTING:
+                    threading.Timer(0.1, WINDOW.hide).start()
+                    return False
+
+            WINDOW.events.closing += closing
+            webview.start()
+            return
+        except Exception as e:  # no WebView2: use the browser instead
+            print(f"Window not available: {e}")
+            WINDOW = None
+            if not background:
+                webbrowser.open(address)
+            threading.Event().wait()
+    if not (headless or background):
         threading.Timer(1, webbrowser.open, [address]).start()
-    sys.stdout.flush()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+
+
+if __name__ == "__main__":
+    main()

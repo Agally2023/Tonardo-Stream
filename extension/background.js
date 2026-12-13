@@ -1,13 +1,29 @@
 const APP = 'http://127.0.0.1:8765';
 const OFFLINE = 'Start the Tornado Stream app first.';
 
-async function download(url, quality, extra = {}) {
+// Like IDM, send the site's cookies so the app is treated like this browser.
+async function cookiesFor(urls) {
+  const lists = await Promise.all(urls.map(url => chrome.cookies.getAll({ url }).catch(() => [])));
+  return lists.flat().slice(0, 200);
+}
+
+// Streams seen on the tab, tried if the page link cannot be read. Playlists come first.
+async function fallbacksFor(tabId, url) {
+  if (tabId === undefined) return [];
+  const list = await streams(tabId);
+  return [...list.filter(s => s.kind !== 'Video file'), ...list.filter(s => s.kind === 'Video file')]
+    .filter(s => s.url !== url).slice(0, 3);
+}
+
+async function download(url, quality, extra = {}, tabId) {
   quality = quality || (await chrome.storage.local.get('quality')).quality || 'best';
+  const fallbacks = await fallbacksFor(tabId, url);
+  const cookies = await cookiesFor([url, ...fallbacks.map(f => f.url)]);
   try {
     const r = await fetch(APP + '/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...extra, url, quality })
+      body: JSON.stringify({ userAgent: navigator.userAgent, ...extra, url, quality, fallbacks, cookies })
     });
     return await r.json();
   } catch { return { error: OFFLINE }; }
@@ -34,7 +50,7 @@ function kindOf(url, type, size) {
   if (path.endsWith('.mpd') || type.includes('dash+xml')) return 'DASH stream';
   // Skip the small pieces a stream is made of.
   if (/\.(ts|m4s)$/.test(path) || type.includes('mp2t')) return;
-  if (type.startsWith('video/') && size > 1e6) return 'Video file';
+  if ((type.startsWith('video/') || /\.(mp4|webm|mkv|mov|flv)$/.test(path)) && size > 1e6) return 'Video file';
 }
 
 // The site that asked for the stream. Chrome calls it initiator, Firefox originUrl.
@@ -82,7 +98,7 @@ async function downloadStream(tabId, url, quality) {
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m.type === 'download') download(m.url, m.quality, { referer: m.referer, title: m.title, userAgent: navigator.userAgent }).then(reply);
+  if (m.type === 'download') download(m.url, m.quality, { referer: m.referer, title: m.title }, sender.tab?.id ?? m.tabId).then(reply);
   else if (m.type === 'status') status(m.id).then(reply);
   else if (m.type === 'streams') streams(m.tabId).then(reply);
   else if (m.type === 'downloadStream') downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality).then(reply);
@@ -94,10 +110,10 @@ chrome.runtime.onInstalled.addListener(() => chrome.contextMenus.create({
   id: 'dl', title: 'Download this video', contexts: ['link', 'video', 'page']
 }));
 
-chrome.contextMenus.onClicked.addListener(async info => {
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // A video's own source is often a blob: address, so fall back to the page.
   const url = [info.linkUrl, info.srcUrl, info.frameUrl, info.pageUrl].find(u => /^https?:/.test(u));
-  const res = await download(url);
+  const res = await download(url, undefined, {}, info.linkUrl ? undefined : tab?.id);
   chrome.action.setBadgeText({ text: res.error ? '!' : 'OK' });
   setTimeout(() => chrome.action.setBadgeText({ text: '' }), 4000);
 });

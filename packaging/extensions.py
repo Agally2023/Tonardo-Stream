@@ -23,7 +23,7 @@ manifest["browser_specific_settings"] = {"gecko": {
     "id": "tornado-stream@agally2023.github.io",
     "strict_min_version": "140.0",
     # Page links and titles leave the browser for the app on this computer.
-    "data_collection_permissions": {"required": ["browsingActivity", "websiteContent"]},
+    "data_collection_permissions": {"required": ["browsingActivity", "websiteContent", "authenticationInfo"]},
 }}
 (firefox / "manifest.json").write_text(json.dumps(manifest, indent=2))
 shutil.make_archive(out / "TornadoStream-firefox", "zip", firefox)

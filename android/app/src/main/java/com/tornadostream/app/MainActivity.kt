@@ -4,15 +4,22 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import com.yausername.youtubedl_android.YoutubeDL
+import org.json.JSONObject
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private val qualities = listOf(
@@ -36,7 +43,10 @@ class MainActivity : Activity() {
                 qualities.map { it.first })
         }
         val status = TextView(this)
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        fun bar() = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        fun label(value: String) = TextView(this).apply { text = value }
+        val downloadBar = bar()
+        val convertBar = bar()
         val button = Button(this).apply {
             text = "Download"
             setOnClickListener {
@@ -52,17 +62,33 @@ class MainActivity : Activity() {
                 }
             }
         }
-        setContentView(LinearLayout(this).apply {
+        fun column(vararg views: View) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            fitsSystemWindows = true
-            listOf(link, quality, button, bar, status).forEach { addView(it) }
-        })
+            views.forEach { addView(it) }
+        }
+        val downloadPage = column(link, quality, button,
+            label("1. Download"), downloadBar, label("2. Convert"), convertBar, status)
+        val updatePage = updatePage().apply { visibility = View.GONE }
+        fun tab(name: String, page: View) = Button(this).apply {
+            text = name
+            setOnClickListener {
+                downloadPage.visibility = View.GONE
+                updatePage.visibility = View.GONE
+                page.visibility = View.VISIBLE
+            }
+        }
+        val tabs = LinearLayout(this).apply {
+            addView(tab("Download", downloadPage), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(tab("Update", updatePage), LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val root = column(tabs, downloadPage, updatePage).apply { setPadding(pad, pad, pad, pad) }
+        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(root) })
 
         Status.listener = {
             runOnUiThread {
                 status.text = Status.message
-                bar.progress = Status.percent
+                downloadBar.progress = Status.download
+                convertBar.progress = Status.convert
             }
         }
         Status.listener?.invoke()
@@ -71,6 +97,55 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         if (savedInstanceState == null) useShared(intent)
+    }
+
+    private fun updatePage(): LinearLayout {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        val info = TextView(this).apply { text = "App version $version" }
+        fun action(name: String, work: () -> String) = Button(this).apply {
+            text = name
+            setOnClickListener {
+                isEnabled = false
+                info.text = "Please wait..."
+                thread {
+                    val result = runCatching(work).getOrElse { "Failed: ${it.message}" }
+                    runOnUiThread { info.text = result; isEnabled = true }
+                }
+            }
+        }
+        // Keeps up with changes to video sites without reinstalling the app.
+        val engine = action("Update downloader engine") {
+            Engine(applicationContext).init()
+            YoutubeDL.getInstance().updateYoutubeDL(applicationContext, YoutubeDL.UpdateChannel._STABLE)
+            "Downloader engine is up to date."
+        }
+        val app = action("Check for a new app version") {
+            val release = JSONObject(URL(
+                "https://api.github.com/repos/Agally2023/Tonardo-Stream/releases/latest").readText())
+            val latest = release.getString("tag_name").removePrefix("v")
+            if (!newer(latest, version ?: "0")) "You have the latest version."
+            else {
+                runOnUiThread {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://github.com/Agally2023/Tonardo-Stream/releases/latest")))
+                }
+                "Version $latest is available. Download TornadoStream.apk from the page."
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            listOf(info, engine, app).forEach { addView(it) }
+        }
+    }
+
+    private fun newer(a: String, b: String): Boolean {
+        val x = a.split(".").map { it.toIntOrNull() ?: 0 }
+        val y = b.split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val difference = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (difference != 0) return difference > 0
+        }
+        return false
     }
 
     override fun onNewIntent(intent: Intent) {

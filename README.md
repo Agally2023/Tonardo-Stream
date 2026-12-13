@@ -15,8 +15,8 @@ From the [latest release](https://github.com/Agally2023/Tonardo-Stream/releases/
 ## Windows
 1. Run `TornadoStream-Setup.exe`. It is not code-signed, so Windows may warn you:
    choose **More info**, then **Run anyway**.
-2. Keep the Tornado Stream window open (it may be minimised). Leave the start-with-Windows box
-   ticked in the installer and it opens by itself.
+2. The app opens in its own window after installing. Closing the window keeps it running for the
+   browser button; open the shortcut to show it again, or use **Update > Exit** to stop it.
 3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**, choose
    **Load unpacked** and select `%LOCALAPPDATA%\Programs\TornadoStream\extension`.
 4. Reload your open tabs.
@@ -44,8 +44,9 @@ Install Python, ffmpeg, Deno and aria2, then double-click `start.bat` or run
 `pip install -U -r requirements.txt && python video_downloader.py`.
 
 ## Updating
-Video sites change often. The Android app updates its downloader itself. For Windows, open
-**Actions > Build apps > Run workflow** on GitHub and install the new build, or publish a new release.
+Both apps have an **Update** tab. On Windows it downloads and opens the newest installer from the
+latest release. On Android it updates the downloader engine, and opens the release page for a new
+app version (uninstall the old one first). Publish a release with a higher version to offer an update.
 
 ## Use
 - A green honeycomb floats on the video that is playing. Click it and choose a quality or audio only.
@@ -56,7 +57,8 @@ Video sites change often. The Android app updates its downloader itself. For Win
 Files are saved to `Downloads/TornadoStream`.
 
 ## Limits
-- DRM-protected and most login-only videos do not work.
+- Each download runs in two stages: download, then convert. Each has its own progress bar.
+- DRM-protected videos do not work. For pages that need a login, use the browser button.
 - In social feeds, open the post first if the wrong video or an error comes up.
 - Only download videos you own or have permission to save.
 

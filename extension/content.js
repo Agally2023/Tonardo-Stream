@@ -105,20 +105,14 @@
     setTimeout(() => { busy = false; say(''); }, 6000);
   }
 
-  function follow(id, quality, mayRetry) {
+  function follow(id) {
     const timer = setInterval(async () => {
       let job;
       try { job = await chrome.runtime.sendMessage({ type: 'status', id }); }
       catch { job = { error: 'Reload this page and try again' }; }
-      const failed = job.error || job.message.startsWith('Failed');
-      say(job.error || (failed ? job.message : job.done ? '✔ Saved' : job.message));
+      say(job.error || (job.done && !job.message.startsWith('Failed') ? '✔ Saved' : job.message));
       if (!job.done && !job.error) return;
       clearInterval(timer);
-      // The page link did not work, so try the video stream the browser saw.
-      if (failed && !job.error && mayRetry) {
-        const res = await chrome.runtime.sendMessage({ type: 'downloadStream', quality });
-        if (res.id) return follow(res.id, quality, false);
-      }
       finish(note.textContent);
     }, 1000);
   }
@@ -130,7 +124,7 @@
     try {
       const res = await chrome.runtime.sendMessage({ type: 'download', ...target(video), quality });
       if (res.error) return finish(res.error);
-      follow(res.id, quality, true);
+      follow(res.id);
     } catch { finish('Reload this page and try again'); }
   }
 
