@@ -21,6 +21,8 @@ try:
 except ImportError:
     raise SystemExit('yt-dlp is missing. Run: pip install -U "yt-dlp[default]"')
 
+import cloud
+
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
 ANDROID = Path.home() / "storage" / "downloads"   # Termux
 BASE = ANDROID if ANDROID.exists() else Path.home() / "Downloads"
@@ -46,8 +48,34 @@ progress{width:100%}
 <option value="720">Up to 720p</option><option value="480">Up to 480p</option>
 <option value="audio">Audio only</option></select>
 <button onclick="go()">Download</button>
+<div id="account" hidden>
+<p id="who"></p>
+<div id="login">
+<input id="email" type="email" placeholder="Email" autocomplete="username">
+<input id="password" type="password" placeholder="Password" autocomplete="current-password">
+<button onclick="auth('/login')">Sign in</button><button onclick="auth('/signup')">Create account</button>
+</div>
+<button id="logout" onclick="auth('/logout')">Sign out</button>
+<div id="history"></div></div>
 <div id="list"></div>
 <script>
+async function me(){
+  const m=await (await fetch('/me')).json(); if(!m.enabled)return;
+  const $=id=>document.getElementById(id);
+  $('account').hidden=false; $('login').hidden=!!m.email; $('logout').hidden=!m.email;
+  $('who').textContent=m.email?'Signed in as '+m.email:'Sign in to download';
+  $('history').replaceChildren(...m.history.map(h=>{
+    const d=document.createElement('div'); d.className='job'; d.textContent=h.title; return d}));
+}
+async function auth(path){
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:document.getElementById('email').value,
+      password:document.getElementById('password').value})});
+  const d=await r.json(); document.getElementById('password').value='';
+  if(d.error||d.message)alert(d.error||d.message);
+  me();
+}
+me();
 async function go(){
   const url=document.getElementById('url').value.trim(); if(!url)return;
   const r=await fetch('/download',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -61,7 +89,7 @@ async function go(){
   const t=setInterval(async()=>{
     const j=await (await fetch('/status/'+d.id)).json();
     name.textContent=j.title||url; bar.value=j.percent; st.textContent=j.message;
-    if(j.done)clearInterval(t);
+    if(j.done){clearInterval(t);me()}
   },1000);
 }
 </script>"""
@@ -113,6 +141,11 @@ def run(url, quality, job):
                 info = ydl.extract_info(url, download=True)
             job.update(title=info.get("title", url), percent=100,
                        message=f"Saved in {OUT}")
+            if cloud.ENABLED:
+                try:
+                    cloud.add(url, job["title"], quality)
+                except Exception:  # the file is saved even if history fails
+                    job["message"] += " (history not recorded)"
             break
         except Exception as e:
             job["message"] = f"Failed: {e}" if not turbo else "Retrying..."
@@ -140,13 +173,41 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Forbidden"}, 403)
         if self.path == "/":
             return self.send(PAGE, kind="text/html")
+        if self.path == "/me":
+            email, rows = cloud.session.get("email", ""), []
+            if email:
+                try:
+                    rows = cloud.history()
+                except RuntimeError:
+                    pass
+            return self.send({"enabled": cloud.ENABLED, "email": email, "history": rows})
         job = JOBS.get(self.path.removeprefix("/status/"))
         self.send(job or {"error": "Not found"}, 200 if job else 404)
+
+    def account(self):
+        try:
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            message = ""
+            if self.path == "/logout":
+                cloud.sign_out()
+            elif not cloud.ENABLED:
+                return self.send({"error": "Accounts are not set up."}, 400)
+            elif self.path == "/signup":
+                message = cloud.sign_up(data["email"], data["password"])
+            else:
+                cloud.sign_in(data["email"], data["password"])
+        except Exception as e:
+            return self.send({"error": str(e)}, 400)
+        self.send({"message": message})
 
     def do_POST(self):
         # Requiring JSON stops other websites from silently submitting links.
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "Forbidden"}, 403)
+        if self.path in ("/login", "/signup", "/logout"):
+            return self.account()
+        if cloud.ENABLED and not cloud.session:
+            return self.send({"error": f"Sign in first at http://{HOST}:{PORT}"}, 401)
         try:
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             url, quality = data["url"], data["quality"]

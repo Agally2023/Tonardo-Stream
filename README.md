@@ -22,3 +22,10 @@ Files are saved to `Downloads/TornadoStream`.
 - DRM-protected and most login-only videos do not work.
 - In social feeds, open the post first if the wrong video or an error comes up.
 - Only download videos you own or have permission to save.
+
+## Accounts and history (Supabase)
+1. Run `supabase/schema.sql` in your project's SQL editor.
+2. Copy `config.example.json` to `config.json` and put in the project URL and publishable key.
+3. Restart the app, open http://127.0.0.1:8765 and create an account.
+
+Without `config.json` the app runs with no accounts.
