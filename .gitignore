@@ -1,3 +1,11 @@
 __pycache__/
 *.pyc
 config.json
+build/
+dist/
+out/
+bin/
+tools/
+*.spec
+.gradle/
+local.properties

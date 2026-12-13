@@ -5,13 +5,15 @@ runs with no accounts. Use only the publishable key, never a secret key.
 """
 import json
 import os
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-CONFIG = Path(__file__).with_name("config.json")
+# In the Windows build, config.json sits beside the .exe.
+CONFIG = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name("config.json")
 SESSION = Path.home() / ".tornado_stream_session.json"
 LOCK = threading.Lock()
 

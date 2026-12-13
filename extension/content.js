@@ -49,12 +49,24 @@
     try {
       const res = await chrome.runtime.sendMessage({ type: 'download', url: videoUrl(video) });
       if (res.error) return finish(res.error);
-      const timer = setInterval(async () => {
-        const job = await chrome.runtime.sendMessage({ type: 'status', id: res.id });
-        const failed = job.error || job.message.startsWith('Failed');
-        button.textContent = job.error || (failed ? 'Download failed' : job.done ? '✔ Saved' : job.message);
-        if (job.done || job.error) { clearInterval(timer); finish(button.textContent); button.title = job.message || job.error; }
-      }, 1000);
+      follow(res.id, true);
     } catch { finish('Reload this page and try again'); }
   });
+
+  function follow(id, mayRetry) {
+    const timer = setInterval(async () => {
+        const job = await chrome.runtime.sendMessage({ type: 'status', id });
+        const failed = job.error || job.message.startsWith('Failed');
+        button.textContent = job.error || (failed ? 'Download failed' : job.done ? '✔ Saved' : job.message);
+        if (!job.done && !job.error) return;
+        clearInterval(timer);
+        // The page link did not work, so try the video stream the browser saw.
+        if (failed && !job.error && mayRetry) {
+          const res = await chrome.runtime.sendMessage({ type: 'downloadStream' });
+          if (res.id) return follow(res.id, false);
+        }
+        finish(button.textContent);
+        button.title = job.message || job.error;
+      }, 1000);
+  }
 })();
