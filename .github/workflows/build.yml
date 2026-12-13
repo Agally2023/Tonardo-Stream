@@ -85,7 +85,9 @@ jobs:
           gradle-version: "8.11.1"
       - name: Make sample videos and serve them
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure*
+          sudo apt-get update -q || true
+          sudo apt-get install -y -q ffmpeg
           mkdir site && cd site
           make() { ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine -t 4 -pix_fmt yuv420p "$@"; }
           make sample.mp4

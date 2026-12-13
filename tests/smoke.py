@@ -52,7 +52,8 @@ def main():
         subprocess.run(make + [str(site / "sample.mp4")], check=True)
         subprocess.run(make + ["-f", "hls", "-hls_time", "1", "-hls_list_size", "0",
                                str(site / "index.m3u8")], check=True)
-        subprocess.run(make + ["-f", "dash", str(site / "split.mpd")], check=True)
+        # Run inside the folder: on Windows ffmpeg otherwise puts the pieces elsewhere.
+        subprocess.run(make + ["-f", "dash", "split.mpd"], check=True, cwd=site)
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(site)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
