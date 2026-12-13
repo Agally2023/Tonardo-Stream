@@ -56,7 +56,7 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
 
-        env = dict(os.environ, PORT="8799", NO_BROWSER="1", HOME=str(home), USERPROFILE=str(home))
+        env = dict(os.environ, PORT="8799", NO_BROWSER="1", NO_OVERLAY="1", HOME=str(home), USERPROFILE=str(home))
         log = tmp / "app.log"
         with open(log, "w") as out:
             app = subprocess.Popen(sys.argv[1:], env=env, stdout=out, stderr=subprocess.STDOUT)
@@ -81,6 +81,9 @@ def main():
             app.wait()
             server.shutdown()
             text = log.read_text(errors="replace")
+            own_log = home / ".tornado_stream.log"  # the windowless .exe writes here
+            if own_log.exists():
+                text += own_log.read_text(errors="replace")
             print(text)
         assert "not found" not in text, "a bundled tool is missing"
         print("Smoke test passed")

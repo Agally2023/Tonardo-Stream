@@ -1,7 +1,7 @@
 ; Builds TornadoStream-Setup.exe. Installs for the current user, no admin needed.
 [Setup]
 AppName=Tornado Stream
-AppVersion=2.2
+AppVersion=2.3
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\TornadoStream.exe
 CloseApplications=yes
@@ -25,7 +25,7 @@ Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: recursesubdirs igno
 Name: "{group}\Tornado Stream"; Filename: "{app}\TornadoStream.exe"
 Name: "{group}\Browser extension folder"; Filename: "{app}\extension"
 Name: "{autodesktop}\Tornado Stream"; Filename: "{app}\TornadoStream.exe"
-Name: "{userstartup}\Tornado Stream"; Filename: "{app}\TornadoStream.exe"; Parameters: "--background"; Flags: runminimized; Tasks: startup
+Name: "{userstartup}\Tornado Stream"; Filename: "{app}\TornadoStream.exe"; Tasks: startup
 
 [Run]
 Filename: "{app}\TornadoStream.exe"; Description: "Start Tornado Stream"; Flags: postinstall nowait skipifsilent

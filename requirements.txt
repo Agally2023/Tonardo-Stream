@@ -1,1 +1,3 @@
 yt-dlp[default]
+pillow; sys_platform == "win32"
+uiautomation; sys_platform == "win32"

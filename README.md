@@ -15,11 +15,20 @@ From the [latest release](https://github.com/Agally2023/Tonardo-Stream/releases/
 ## Windows
 1. Run `TornadoStream-Setup.exe`. It is not code-signed, so Windows may warn you:
    choose **More info**, then **Run anyway**.
-2. Keep the Tornado Stream window open (it may be minimised). Leave the start-with-Windows box
-   ticked in the installer and it opens by itself.
-3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**, choose
-   **Load unpacked** and select `%LOCALAPPDATA%\Programs\TornadoStream\extension`.
-4. Reload your open tabs.
+2. Play a video in Chrome, Edge, Brave, Firefox, Opera or Vivaldi. A green honeycomb floats over
+   it. Click it and choose a quality or audio only. No browser extension is needed.
+3. To close the app, click the honeycomb and choose **Exit Tornado Stream**.
+
+The app finds the video by watching the browser window for movement, and reads the page's address
+from the address bar. It does not save or send what it sees on screen. If the video is paused, the
+button sits at the top right of the page on known video sites.
+
+### Optional browser extension
+It places the button more exactly and can catch streams that the page address does not work for.
+Use it instead of the floating app button, not as well, or you will see two.
+In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**, choose
+**Load unpacked** and select `%LOCALAPPDATA%\Programs\TornadoStream\extension`.
+The app must be running for the extension to work.
 
 ## Firefox
 To try it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick

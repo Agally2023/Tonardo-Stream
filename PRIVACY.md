@@ -15,6 +15,9 @@ Tornado Stream has no ads or analytics, and nothing is sold.
 - It sends nothing anywhere else.
 
 ## Windows app and Python app
+- On Windows, to place the floating button, the app looks at the front browser window for movement
+  and reads its address bar. The pictures stay in memory for a moment and are never saved or sent.
+  The address is used only if you click a download choice.
 - It connects to the video's website to download it, and saves the file in your Downloads folder.
 - Accounts are optional and only exist if `config.json` names a Supabase project. Then your email
   and password go to Supabase to sign you in, and each download's link, title, quality and time are
