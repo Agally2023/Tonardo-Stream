@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Video Downloader Button",
+  "version": "1.0",
+  "description": "Puts a download button on videos. Needs video_downloader.py running on this computer.",
+  "permissions": ["activeTab", "contextMenus", "storage"],
+  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "all_frames": true }
+  ]
+}

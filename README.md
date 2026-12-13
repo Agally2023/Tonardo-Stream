@@ -1,0 +1,23 @@
+# Video Downloader
+
+A local downloader (built on yt-dlp) with a browser extension that shows a download button on videos.
+
+## Setup
+1. Install Python, [ffmpeg](https://ffmpeg.org/download.html) and [Deno](https://deno.com/).
+2. Start the app: double-click `start.bat` on Windows, or run
+   `pip install -U -r requirements.txt && python video_downloader.py`. Keep it running.
+3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**,
+   choose **Load unpacked** and select the `extension` folder.
+4. Reload your open tabs.
+
+## Use
+- Hover over a video and click **Download video**.
+- Or right-click a link or video and choose **Download this video**.
+- Click the extension icon to choose the quality.
+
+Files are saved to `Downloads/VideoDownloader`.
+
+## Limits
+- DRM-protected and most login-only videos do not work.
+- In social feeds, open the post first if the wrong video or an error comes up.
+- Only download videos you own or have permission to save.
