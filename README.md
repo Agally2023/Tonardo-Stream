@@ -2,6 +2,9 @@
 
 A local downloader (built on yt-dlp) with a browser extension that shows a download button on videos.
 
+## Download
+Get `tornado-stream.zip` from the [latest release](https://github.com/Agally2023/Tonardo-Stream/releases/latest), unzip it, then follow the setup below.
+
 ## Setup
 1. Install Python, [ffmpeg](https://ffmpeg.org/download.html) and [Deno](https://deno.com/). For turbo speed, also install [aria2](https://aria2.github.io/).
    On Windows: `winget install aria2.aria2 Gyan.FFmpeg DenoLand.Deno`
