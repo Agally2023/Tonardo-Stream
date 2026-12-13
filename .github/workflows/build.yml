@@ -44,7 +44,9 @@ jobs:
           if (-not (& $find)) { choco install innosetup -y --no-progress }
           & (& $find).FullName windows\installer.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Compress-Archive -Path extension -DestinationPath out\TornadoStream-extension.zip
+          python packaging/extensions.py out
+          npx --yes web-ext@10.10.0 lint --source-dir build/firefox
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
