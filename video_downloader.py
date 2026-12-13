@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import uuid
 import webbrowser
@@ -43,6 +44,7 @@ JOBS = {}
 UPDATE = {"message": ""}
 WINDOW = None
 QUITTING = False
+EXTENSION_SEEN = 0
 
 PAGE = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -67,6 +69,12 @@ nav{display:flex;gap:6px}nav button{background:#1c1c1c}nav button.on{background:
 <button onclick="post('/quit')">Exit Tornado Stream</button>
 </section>
 <section id="p1">
+<div class="job"><b id="ext">Browser button: checking...</b>
+<div id="setup" hidden><p>The floating button comes from the browser extension, which you add once:</p>
+<ol><li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>).</li>
+<li>Turn on <b>Developer mode</b>.</li><li>Click <b>Load unpacked</b> and choose this folder:<br><code id="folder"></code></li>
+<li>Reload your video pages.</li></ol>
+<button onclick="post('/folder')">Open the extension folder</button></div></div>
 <input id="url" type="url" placeholder="Paste a video link">
 <select id="q">
 <option value="best">Best quality</option><option value="1080">Up to 1080p</option>
@@ -118,6 +126,12 @@ async function auth(path){
   me();
 }
 me();
+async function extension(){
+  const a=await (await fetch('/about')).json();
+  $('ext').textContent=a.extension?'Browser button: connected':'Browser button: not connected yet';
+  $('setup').hidden=a.extension; $('folder').textContent=a.folder;
+}
+extension(); setInterval(extension,3000);
 async function go(){
   const url=document.getElementById('url').value.trim(); if(!url)return;
   const r=await fetch('/download',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -310,6 +324,11 @@ def quit_app():
     os._exit(0)
 
 
+def open_folder():
+    if os.name == "nt":
+        os.startfile(APP_DIR / "extension")
+
+
 def show_window():
     if WINDOW:
         WINDOW.restore()
@@ -348,7 +367,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(data)
         if self.path == "/about":
-            return self.send({"version": updater.VERSION, "ffmpeg": FFMPEG, "aria2": ARIA2})
+            global EXTENSION_SEEN
+            if self.headers.get("X-Tornado-Extension"):
+                EXTENSION_SEEN = time.time()
+            return self.send({"version": updater.VERSION, "ffmpeg": FFMPEG, "aria2": ARIA2,
+                              # An open video page reports in at least this often.
+                              "extension": time.time() - EXTENSION_SEEN < 3600,
+                              "folder": str(APP_DIR / "extension")})
         if self.path == "/progress":
             return self.send(UPDATE)
         if self.path == "/update":
@@ -387,11 +412,11 @@ class Handler(BaseHTTPRequestHandler):
         # Requiring JSON stops other websites from silently submitting links.
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "Forbidden"}, 403)
-        if self.path in ("/show", "/quit", "/update"):
+        if self.path in ("/show", "/quit", "/update", "/folder"):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if self.path == "/update" and not updater.CAN_INSTALL:
                 return self.send({"error": "Only the installed Windows app can update itself."}, 400)
-            action = {"/show": show_window, "/quit": quit_app, "/update": self_update}[self.path]
+            action = {"/show": show_window, "/quit": quit_app, "/update": self_update, "/folder": open_folder}[self.path]
             threading.Timer(0.3, action).start()
             return self.send({})
         if self.path in ("/login", "/signup", "/logout"):

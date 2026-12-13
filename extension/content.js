@@ -29,6 +29,7 @@
 
   let video = null, busy = false;
   const dismissed = new WeakSet();
+  let cornerHidden = false;
 
   // In feeds the page address is not the video's, so look for the post's own link.
   function videoUrl(v) {
@@ -61,10 +62,34 @@
       Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
   }
 
+  // Many players keep their video inside a shadow root, which a plain search misses.
+  let roots = [document], searched = 0;
+  function videos() {
+    if (Date.now() - searched > 2000) {
+      searched = Date.now();
+      roots = [document];
+      for (let i = 0; i < roots.length; i++) {
+        for (const el of roots[i].querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
+      }
+    }
+    return roots.flatMap(r => [...r.querySelectorAll('video')]);
+  }
+
+  // Like IDM: if a stream was detected but no video can be seen, still offer the button.
+  let streamSeen = false;
+  if (window === top) {
+    setInterval(async () => {
+      try { streamSeen = (await chrome.runtime.sendMessage({ type: 'streams' })).length > 0; }
+      catch { streamSeen = false; } // the extension was reloaded
+    }, 2000);
+  }
+  // A large frame probably holds the player, which gets its own button.
+  const hasPlayerFrame = () => [...document.querySelectorAll('iframe')].some(f => visibleArea(f) > 0);
+
   // The active video is the one playing, or failing that the largest on screen.
   function activeVideo() {
     let best = null, bestScore = 0;
-    for (const v of document.querySelectorAll('video')) {
+    for (const v of videos()) {
       const area = dismissed.has(v) ? 0 : visibleArea(v);
       const score = area && area + (v.paused ? 0 : 1e9);
       if (score > bestScore) { best = v; bestScore = score; }
@@ -82,12 +107,13 @@
     const r = video?.isConnected && visibleArea(video) && video.getBoundingClientRect();
     // Nothing can be drawn over a video element that is itself full screen.
     const full = document.fullscreenElement;
-    if (!r || full?.tagName === 'VIDEO') { host.style.display = 'none'; return; }
+    const corner = !r && streamSeen && !cornerHidden && !hasPlayerFrame();
+    if ((!r && !corner) || full?.tagName === 'VIDEO') { host.style.display = 'none'; return; }
     const parent = full || document.documentElement;
     if (host.parentNode !== parent) parent.appendChild(host);
     host.style.display = 'block';
-    host.style.top = Math.max(r.top + 8, 8) + 'px';
-    host.style.right = Math.max(document.documentElement.clientWidth - r.right + 8, 8) + 'px';
+    host.style.top = (r ? Math.max(r.top + 8, 8) : 8) + 'px';
+    host.style.right = (r ? Math.max(document.documentElement.clientWidth - r.right + 8, 8) : 8) + 'px';
   }
 
   setInterval(place, 500);
@@ -122,7 +148,12 @@
     busy = true;
     say('Starting…');
     try {
-      const res = await chrome.runtime.sendMessage({ type: 'download', ...target(video), quality });
+      // A player fed from memory (blob:) has no address of its own, so use its stream.
+      const request = !video ? { type: 'downloadStream' } : {
+        type: 'download', ...target(video),
+        preferStream: !SITES.test(location.hostname) && !/^https?:/.test(video.currentSrc)
+      };
+      const res = await chrome.runtime.sendMessage({ ...request, quality });
       if (res.error) return finish(res.error);
       follow(res.id);
     } catch { finish('Reload this page and try again'); }
@@ -135,7 +166,10 @@
     menu.append(b);
   }
   for (const [value, label] of QUALITIES) item(label, () => start(value));
-  item('✕ Hide on this video', () => { dismissed.add(video); menu.hidden = true; video = null; place(); });
+  item('✕ Hide on this video', () => {
+    if (video) dismissed.add(video); else cornerHidden = true;
+    menu.hidden = true; video = null; place();
+  });
 
   hex.addEventListener('click', e => { if (e.isTrusted && !busy) menu.hidden = !menu.hidden; });
   // Keep clicks on the button from also pausing or opening the video underneath.

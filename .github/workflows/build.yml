@@ -94,6 +94,13 @@ jobs:
           make -f hls -hls_time 1 -hls_list_size 0 index.m3u8
           make -f dash split.mpd
           nohup python3 -m http.server 8000 >/dev/null 2>&1 &
+      - name: Fetch the test's packages first, retrying if the server is busy
+        run: |
+          for attempt in 1 2 3 4; do
+            gradle -p android assembleDebugAndroidTest -Pemulator && exit 0
+            sleep $((attempt * 60))
+          done
+          exit 1
       - name: Allow the emulator to use hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
