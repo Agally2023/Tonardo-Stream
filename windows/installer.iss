@@ -29,3 +29,16 @@ Name: "{userstartup}\Tornado Stream"; IconFilename: "{app}\icon.ico"; Filename: 
 
 [Run]
 Filename: "{app}\TornadoStream.exe"; Description: "Start Tornado Stream"; Flags: postinstall nowait skipifsilent
+
+[Code]
+{ The app keeps running after its window closes, which locks its files. Stop it first.
+  No /T: the in-app updater starts this installer, so the child processes must survive. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM TornadoStream.exe', '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode);
+  Sleep(1500);
+  Result := '';
+end;
