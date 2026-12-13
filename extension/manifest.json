@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Video Downloader Button",
+  "name": "Tornado Stream",
   "version": "1.0",
   "description": "Puts a download button on videos. Needs video_downloader.py running on this computer.",
   "permissions": ["activeTab", "contextMenus", "storage"],

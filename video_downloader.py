@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Video Downloader: a local web page on top of yt-dlp.
+"""Tornado Stream: a local web page on top of yt-dlp.
 
 Setup:  pip install -U "yt-dlp[default]"   (also install ffmpeg and Deno)
+Turbo:  install aria2 to download files over several connections at once.
 Run:    python video_downloader.py
 Only download content you own or have permission to save.
 """
@@ -23,13 +24,14 @@ except ImportError:
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
 ANDROID = Path.home() / "storage" / "downloads"   # Termux
 BASE = ANDROID if ANDROID.exists() else Path.home() / "Downloads"
-OUT = BASE / "VideoDownloader"
+OUT = BASE / "TornadoStream"
 FFMPEG = shutil.which("ffmpeg") is not None
+ARIA2 = shutil.which("aria2c") is not None
 JOBS = {}
 
 PAGE = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Video Downloader</title>
+<title>Tornado Stream</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:560px;margin:auto;padding:16px;background:#111;color:#eee}
 input,select,button{width:100%;box-sizing:border-box;font-size:16px;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee}
@@ -37,7 +39,7 @@ button{background:#2563eb;border:0;font-weight:600}
 .job{background:#1c1c1c;border-radius:8px;padding:10px;margin-top:10px;overflow-wrap:anywhere}
 progress{width:100%}
 </style>
-<h2>Video Downloader</h2>
+<h2>Tornado Stream</h2>
 <input id="url" type="url" placeholder="Paste a video link">
 <select id="q">
 <option value="best">Best quality</option><option value="1080">Up to 1080p</option>
@@ -65,7 +67,7 @@ async function go(){
 </script>"""
 
 
-def options(quality, job):
+def options(quality, job, turbo):
     def progress(d):
         job["title"] = d.get("info_dict", {}).get("title", "")
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
@@ -81,7 +83,13 @@ def options(quality, job):
         "progress_hooks": [progress],
         "quiet": True,
         "noprogress": True,
+        # Streams split into pieces are fetched several at a time.
+        "concurrent_fragment_downloads": 8,
     }
+    if turbo:
+        # aria2 splits ordinary files across connections, as IDM does.
+        opts["external_downloader"] = {"http": "aria2c"}
+        opts["external_downloader_args"] = {"aria2c": ["-x8", "-s8", "-k1M"]}
     if quality == "audio":
         opts["format"] = "bestaudio/best"
         if FFMPEG:
@@ -96,13 +104,18 @@ def options(quality, job):
 
 
 def run(url, quality, job):
-    try:
-        with yt_dlp.YoutubeDL(options(quality, job)) as ydl:
-            info = ydl.extract_info(url, download=True)
-        job.update(title=info.get("title", url), percent=100,
-                   message=f"Saved in {OUT}")
-    except Exception as e:
-        job["message"] = f"Failed: {e}"
+    # Some sites refuse multiple connections, so fall back to a normal download.
+    for turbo in ([True, False] if ARIA2 else [False]):
+        if turbo:
+            job["message"] = "Downloading (turbo)..."
+        try:
+            with yt_dlp.YoutubeDL(options(quality, job, turbo)) as ydl:
+                info = ydl.extract_info(url, download=True)
+            job.update(title=info.get("title", url), percent=100,
+                       message=f"Saved in {OUT}")
+            break
+        except Exception as e:
+            job["message"] = f"Failed: {e}" if not turbo else "Retrying..."
     job["done"] = True
 
 
@@ -154,6 +167,8 @@ if __name__ == "__main__":
     print(f"Open {address}  (Ctrl+C to stop)\nSaving to {OUT}")
     if not FFMPEG:
         print("ffmpeg not found: quality may be limited and audio won't convert to MP3.")
+    if not ARIA2:
+        print("aria2 not found: turbo mode is off.")
     threading.Timer(1, webbrowser.open, [address]).start()
     try:
         server.serve_forever()

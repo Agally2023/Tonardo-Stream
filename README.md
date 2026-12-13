@@ -1,9 +1,10 @@
-# Video Downloader
+# Tornado Stream
 
 A local downloader (built on yt-dlp) with a browser extension that shows a download button on videos.
 
 ## Setup
-1. Install Python, [ffmpeg](https://ffmpeg.org/download.html) and [Deno](https://deno.com/).
+1. Install Python, [ffmpeg](https://ffmpeg.org/download.html) and [Deno](https://deno.com/). For turbo speed, also install [aria2](https://aria2.github.io/).
+   On Windows: `winget install aria2.aria2 Gyan.FFmpeg DenoLand.Deno`
 2. Start the app: double-click `start.bat` on Windows, or run
    `pip install -U -r requirements.txt && python video_downloader.py`. Keep it running.
 3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**,
@@ -15,7 +16,7 @@ A local downloader (built on yt-dlp) with a browser extension that shows a downl
 - Or right-click a link or video and choose **Download this video**.
 - Click the extension icon to choose the quality.
 
-Files are saved to `Downloads/VideoDownloader`.
+Files are saved to `Downloads/TornadoStream`.
 
 ## Limits
 - DRM-protected and most login-only videos do not work.
