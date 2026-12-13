@@ -59,53 +59,57 @@ def main():
             assert hwnd, "no browser window"
             ctypes.windll.user32.SetForegroundWindow(hwnd)
 
+            user32 = ctypes.windll.user32
+            started, result = [], {}
+
             class App:
                 def start(self, url, quality):
-                    return {"message": "test", "done": True}
+                    started.append((url, quality))
+                    return {"message": "Saved (test)", "done": True}
 
                 open_page = open_folder = quit = lambda self: None
 
-            rect = overlay.window_rect(hwnd)
-            shots = []
-            for _ in range(3):
-                shots.append(ImageGrab.grab(rect, all_screens=True))
-                time.sleep(0.6)
-            print("window", rect, "url", overlay.read_url(hwnd),
-                  "motion", [overlay.find_motion(a, b) for a, b in zip(shots, shots[1:])], flush=True)
-            import uiautomation as auto
-
-            def show(control, depth):
-                if control.ControlTypeName == "EditControl":
-                    print("edit:", depth, control.Name, repr(control.GetValuePattern().Value), flush=True)
-                if depth < 16 and control.ControlTypeName != "DocumentControl":
-                    for child in control.GetChildren():
-                        show(child, depth + 1)
-
-            show(auto.ControlFromHandle(hwnd), 0)
             button = overlay.Button(App())
-            result = {}
+            root = button.root
+
+            def click(x, y):
+                user32.SetCursorPos(int(x), int(y))
+                user32.mouse_event(2, 0, 0, 0, 0)  # left button down
+                user32.mouse_event(4, 0, 0, 0, 0)  # and up
 
             def check():
-                target = button.watcher.target
-                result["target"] = target
                 w = button.watcher
-                print("watcher", w.hwnd, w.url, w.box, w.seen, flush=True)
-                if target:
-                    result["button"] = (button.root.winfo_rootx(), button.root.winfo_rooty(),
-                                        button.root.winfo_width())
-                ImageGrab.grab().save("overlay.png")
-                button.root.destroy()
+                print("watcher", w.hwnd, w.url, w.box, "target", w.target, flush=True)
+                result["target"] = w.target
+                if not w.target:
+                    return root.destroy()
+                result["button"] = (root.winfo_rootx(), root.winfo_rooty(), root.winfo_width())
+                click(root.winfo_rootx() + root.winfo_width() - button.size / 2,
+                      root.winfo_rooty() + button.size / 2)
+                root.after(1500, choose)
 
-            button.root.after(12000, check)
+            def choose():
+                result["menu"] = bool(button.menu.winfo_ismapped())
+                result["focus"] = overlay.process_name(user32.GetForegroundWindow())
+                ImageGrab.grab().save("overlay.png")
+                if result["menu"]:
+                    best = button.menu.winfo_children()[0]
+                    click(best.winfo_rootx() + 20, best.winfo_rooty() + best.winfo_height() / 2)
+                root.after(1500, root.destroy)
+
+            root.after(12000, check)
             button.run()
-            print("front window:", overlay.process_name(ctypes.windll.user32.GetForegroundWindow()))
-            print(result)
+            print(result, started)
+            assert result["target"], "the video was not found"
             url, box = result["target"]
-            assert url.endswith("/watch.html"), url
+            assert url == page, url
             width, height = box[2] - box[0], box[3] - box[1]
             assert 450 < width < 1100 and 250 < height < 620, f"box is not the video: {box}"
             x, y, w = result["button"]
             assert abs((x + w) - box[2]) < 20 and abs(y - box[1]) < 20, "button is not on the video's corner"
+            assert result["menu"], "the menu did not open"
+            assert result["focus"] == "chrome.exe", "the button took the keyboard from the browser"
+            assert started == [(page, "best")], started
             print("Floating button test passed")
         finally:
             browser.kill()

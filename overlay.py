@@ -208,6 +208,7 @@ class Button:
         self.shown = None
         self.hide_note = None
         self.watcher = Watcher()
+        self.previous = ctypes.windll.user32.GetForegroundWindow()
         self.root = root = tk.Tk()
         root.overrideredirect(True)
         root.attributes("-topmost", True)
@@ -294,6 +295,8 @@ class Button:
         self.hello = time.time() + 6
         self.say("Tornado Stream is running. Play a video in your browser.", 6)
         self.place(self.root.winfo_screenwidth() - 24, self.root.winfo_screenheight() - 200)
+        # A new window takes the keyboard once. Hand it back to the program in use.
+        self.root.after(200, lambda: ctypes.windll.user32.SetForegroundWindow(self.previous))
         self.watcher.start()
         self.root.after(300, self.tick)
         self.root.mainloop()
