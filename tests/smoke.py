@@ -30,15 +30,20 @@ def get(path, body=None):
         return r.read()
 
 
-def download(body):
+def result(body):
     job_id = json.loads(get("/download", body))["id"]
     for _ in range(120):
         job = json.loads(get("/status/" + job_id))
         if job["done"]:
-            assert not job["message"].startswith("Failed"), job
             return job
         time.sleep(1)
     raise AssertionError("download timed out")
+
+
+def download(body):
+    job = result(body)
+    assert not job["message"].startswith("Failed"), job
+    return job
 
 
 def main():
@@ -78,6 +83,13 @@ def main():
             download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",
                       "fallbacks": [{"url": base + "/index.m3u8"}],
                       "cookies": [{"domain": "127.0.0.1", "name": "a", "value": "b"}]})
+            # A broadcast that has not ended must say so instead of recording for ever.
+            playlist = (site / "index.m3u8").read_text().replace("#EXT-X-ENDLIST", "")
+            (site / "live.m3u8").write_text(playlist)
+            message = result({"url": base + "/live.m3u8", "quality": "best"})["message"]
+            assert "live broadcast" in message, message
+            message = result({"url": base + "/missing", "quality": "best"})["message"]
+            assert "refused" in message, message
             about = json.loads(get("/about"))
             assert about["ffmpeg"] and about["aria2"], "a bundled tool is missing"
             files = sorted(p.name for p in (home / "Downloads" / "TornadoStream").iterdir())
