@@ -5,7 +5,7 @@ import sys
 import tempfile
 import urllib.request
 
-VERSION = "2.3"
+VERSION = "2.4"
 RELEASES = "https://github.com/Agally2023/Tonardo-Stream/releases/latest"
 API = "https://api.github.com/repos/Agally2023/Tonardo-Stream/releases/latest"
 CAN_INSTALL = os.name == "nt" and getattr(sys, "frozen", False)

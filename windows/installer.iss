@@ -1,7 +1,7 @@
 ; Builds TornadoStream-Setup.exe. Installs for the current user, no admin needed.
 [Setup]
 AppName=Tornado Stream
-AppVersion=2.3
+AppVersion=2.4
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\TornadoStream.exe
 CloseApplications=yes

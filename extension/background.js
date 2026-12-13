@@ -97,18 +97,36 @@ async function downloadStream(tabId, url, quality) {
   return download(s.url, quality, { referer: s.referer, title: tab.title, userAgent: navigator.userAgent });
 }
 
+// Use the detected playlist when there is one; it is the video the player is loading.
+async function downloadVideo(m, tabId) {
+  const stream = m.preferStream && (await streams(tabId)).find(s => s.kind !== 'Video file');
+  if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId);
+  const tab = await chrome.tabs.get(tabId);
+  return download(stream.url, m.quality, { referer: stream.referer, title: tab.title }, tabId);
+}
+
+// Lets the app show whether the extension is installed and talking to it.
+let greeted = 0;
+function greet() {
+  if (Date.now() - greeted < 20000) return;
+  greeted = Date.now();
+  fetch(APP + '/about', { headers: { 'X-Tornado-Extension': '1' } }).catch(() => { greeted = 0; });
+}
+
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m.type === 'download') download(m.url, m.quality, { referer: m.referer, title: m.title }, sender.tab?.id ?? m.tabId).then(reply);
+  greet();
+  if (m.type === 'download') downloadVideo(m, sender.tab?.id ?? m.tabId).then(reply);
   else if (m.type === 'status') status(m.id).then(reply);
-  else if (m.type === 'streams') streams(m.tabId).then(reply);
+  else if (m.type === 'streams') streams(m.tabId ?? sender.tab.id).then(reply);
   else if (m.type === 'downloadStream') downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality).then(reply);
   else return;
   return true; // reply is sent later
 });
 
-chrome.runtime.onInstalled.addListener(() => chrome.contextMenus.create({
-  id: 'dl', title: 'Download this video', contexts: ['link', 'video', 'page']
-}));
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'dl', title: 'Download this video', contexts: ['link', 'video', 'page'] });
+  greet();
+});
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // A video's own source is often a blob: address, so fall back to the page.
