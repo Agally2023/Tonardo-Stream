@@ -10,8 +10,8 @@ android {
         applicationId = "com.tornadostream.app"
         minSdk = 29 // Android 10: saving to Downloads needs no storage permission
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // The download tools are run as programs, so they must be unpacked on install.

@@ -9,15 +9,27 @@ From the [latest release](https://github.com/Agally2023/Tonardo-Stream/releases/
 |---|---|
 | `TornadoStream-Setup.exe` | Windows 10 or 11 (64-bit). Everything is included. |
 | `TornadoStream.apk` | Android 10 or newer |
-| `TornadoStream-extension.zip` | The browser extension on its own |
+| `TornadoStream-extension.zip` | The extension for Chrome, Edge, Brave, Opera and Vivaldi |
+| `TornadoStream-firefox.zip` | The extension for Firefox 140 or newer |
 
 ## Windows
 1. Run `TornadoStream-Setup.exe`. It is not code-signed, so Windows may warn you:
    choose **More info**, then **Run anyway**.
-2. Keep the Tornado Stream window open while you download.
+2. Keep the Tornado Stream window open (it may be minimised). Leave the start-with-Windows box
+   ticked in the installer and it opens by itself.
 3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**, choose
    **Load unpacked** and select `%LOCALAPPDATA%\Programs\TornadoStream\extension`.
 4. Reload your open tabs.
+
+## Firefox
+To try it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick
+`TornadoStream-firefox.zip`. It is removed when Firefox closes.
+
+To keep it installed, Mozilla has to sign it: upload the zip at
+[addons.mozilla.org](https://addons.mozilla.org/developers/), choose to distribute it on your own,
+and open the signed `.xpi` it gives back in Firefox.
+
+[Privacy policy](PRIVACY.md)
 
 ## Android
 1. Open `TornadoStream.apk` on the phone and allow installing from that source.
@@ -36,7 +48,7 @@ Video sites change often. The Android app updates its downloader itself. For Win
 **Actions > Build apps > Run workflow** on GitHub and install the new build, or publish a new release.
 
 ## Use
-- Hover over a video and click **Download video**.
+- A green honeycomb floats on the video that is playing. Click it and choose a quality or audio only.
 - Or right-click a link or video and choose **Download this video**.
 - Click the extension icon to choose the quality, or to download a video stream it detected
   on the page (MP4, HLS, DASH). Play the video first. The number on the icon counts them.

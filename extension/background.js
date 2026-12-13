@@ -37,6 +37,14 @@ function kindOf(url, type, size) {
   if (type.startsWith('video/') && size > 1e6) return 'Video file';
 }
 
+// The site that asked for the stream. Chrome calls it initiator, Firefox originUrl.
+function pageOf(d) {
+  try {
+    const { origin } = new URL(d.initiator || d.originUrl);
+    return origin.startsWith('http') ? origin + '/' : '';
+  } catch { return ''; }
+}
+
 chrome.webRequest.onHeadersReceived.addListener(d => {
   if (d.tabId < 0 || d.statusCode >= 300) return;
   const header = name => d.responseHeaders.find(h => h.name.toLowerCase() === name)?.value || '';
@@ -47,7 +55,7 @@ chrome.webRequest.onHeadersReceived.addListener(d => {
   enqueue(async () => {
     const list = (await chrome.storage.session.get(key(d.tabId)))[key(d.tabId)] || [];
     if (list.length >= 20 || list.some(s => s.url === d.url)) return;
-    list.push({ url: d.url, kind, referer: d.initiator && d.initiator !== 'null' ? d.initiator + '/' : '' });
+    list.push({ url: d.url, kind, referer: pageOf(d) });
     await chrome.storage.session.set({ [key(d.tabId)]: list });
     await chrome.action.setBadgeText({ tabId: d.tabId, text: String(list.length) });
   });
@@ -74,7 +82,7 @@ async function downloadStream(tabId, url, quality) {
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m.type === 'download') download(m.url, m.quality).then(reply);
+  if (m.type === 'download') download(m.url, m.quality, { referer: m.referer, title: m.title, userAgent: navigator.userAgent }).then(reply);
   else if (m.type === 'status') status(m.id).then(reply);
   else if (m.type === 'streams') streams(m.tabId).then(reply);
   else if (m.type === 'downloadStream') downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality).then(reply);

@@ -1,0 +1,30 @@
+# Tornado Stream privacy policy
+
+Last updated: 13 December 2026
+
+Tornado Stream has no ads or analytics, and nothing is sold.
+
+## Browser extension
+- To find videos, it looks at the address, type and size of files that web pages load. It keeps up
+  to 20 video addresses per tab in the browser's temporary storage, which is cleared when you load
+  another page, close the tab or close the browser.
+- It saves your quality choice in the browser.
+- When you choose to download, it sends the link, and for a detected video also the page title,
+  the site's address and your browser's version, to the Tornado Stream app on your own computer
+  (`127.0.0.1`).
+- It sends nothing anywhere else.
+
+## Windows app and Python app
+- It connects to the video's website to download it, and saves the file in your Downloads folder.
+- Accounts are optional and only exist if `config.json` names a Supabase project. Then your email
+  and password go to Supabase to sign you in, and each download's link, title, quality and time are
+  stored there. Each account can read only its own history. The owner of that Supabase project can
+  see all of it. To have your account or history deleted, ask the owner.
+- A sign-in token is kept in `.tornado_stream_session.json` in your user folder until you sign out.
+
+## Android app
+- It has no accounts. It connects to the video's website, and to GitHub to update its downloader.
+  Files are saved in `Download/TornadoStream`.
+
+## Contact
+Open an issue at https://github.com/Agally2023/Tonardo-Stream/issues
