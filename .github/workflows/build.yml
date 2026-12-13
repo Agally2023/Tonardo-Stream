@@ -40,7 +40,7 @@ jobs:
       - name: Test the floating button on a real browser window
         shell: bash
         run: |
-          python tests/motion_test.py && PATH="$PATH:$PWD/bin" python tests/overlay_test.py && python tests/exe_overlay_test.py "$PWD/dist/TornadoStream/TornadoStream.exe"
+          python tests/motion_test.py && PATH="$PATH:$PWD/bin" python tests/overlay_test.py && PATH="$PATH:$PWD/bin" python tests/exe_overlay_test.py "$PWD/dist/TornadoStream/TornadoStream.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
