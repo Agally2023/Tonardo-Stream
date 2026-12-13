@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import uuid
@@ -18,6 +19,18 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+
+# The Windows .exe has no console window of its own.
+if sys.stdout is None or sys.stderr is None:
+    sys.stdout = sys.stderr = open(Path.home() / ".tornado_stream.log", "w", encoding="utf-8", errors="replace")
+if os.name == "nt":
+    class HiddenPopen(subprocess.Popen):
+        """Stops ffmpeg, Deno and aria2 from flashing console windows."""
+        def __init__(self, *args, **kwargs):
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+            super().__init__(*args, **kwargs)
+
+    subprocess.Popen = HiddenPopen  # must happen before yt-dlp is imported
 
 try:
     import yt_dlp
@@ -249,7 +262,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send({"id": job_id})
 
 
+def run_overlay(server, address):
+    """Windows: show the floating button and serve the page in the background."""
+    import overlay
+    overlay.make_dpi_aware()
+
+    class App:
+        def start(self, url, quality):
+            if cloud.ENABLED and not cloud.session:
+                webbrowser.open(address)
+                return {"message": "Sign in on the page that opened, then try again.", "done": True}
+            return overlay.start_job(run, JOBS, url, quality)
+
+        def open_page(self):
+            webbrowser.open(address)
+
+        def open_folder(self):
+            os.startfile(OUT)
+
+        def quit(self):
+            os._exit(0)
+
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    overlay.Button(App()).run()
+
+
 if __name__ == "__main__":
+    use_overlay = os.name == "nt" and not os.environ.get("NO_OVERLAY")
     OUT.mkdir(parents=True, exist_ok=True)
     address = f"http://{HOST}:{PORT}"
     # On Windows, address reuse would let a second copy take the same port.
@@ -258,18 +297,22 @@ if __name__ == "__main__":
         server = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError:
         print(f"Tornado Stream is already running at {address}")
-        webbrowser.open(address)
+        if not use_overlay:
+            webbrowser.open(address)
         raise SystemExit
     print(f"Open {address}  (Ctrl+C to stop)\nSaving to {OUT}")
     if not FFMPEG:
         print("ffmpeg not found: quality may be limited and audio won't convert to MP3.")
     if not ARIA2:
         print("aria2 not found: turbo mode is off.")
-    # --background is used when Windows starts the app at sign-in.
-    if not (os.environ.get("NO_BROWSER") or "--background" in sys.argv):
+    # With the floating button there is no need to open a web page.
+    if not (use_overlay or os.environ.get("NO_BROWSER")):
         threading.Timer(1, webbrowser.open, [address]).start()
     sys.stdout.flush()
     try:
-        server.serve_forever()
+        if use_overlay:
+            run_overlay(server, address)
+        else:
+            server.serve_forever()
     except KeyboardInterrupt:
         pass

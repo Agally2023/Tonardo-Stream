@@ -30,13 +30,22 @@ jobs:
           get aria2.zip https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip
           cp tools/ffmpeg/*/bin/ffmpeg.exe tools/ffmpeg/*/bin/ffprobe.exe tools/deno/deno.exe tools/aria2/*/aria2c.exe bin/
       - name: Build the .exe
-        run: pyinstaller --noconfirm --name TornadoStream --icon windows/icon.ico --collect-all yt_dlp --collect-all yt_dlp_ejs video_downloader.py
+        run: pyinstaller --noconfirm --noconsole --collect-all uiautomation --name TornadoStream --icon windows/icon.ico --collect-all yt_dlp --collect-all yt_dlp_ejs video_downloader.py
       - name: Add the helper tools
         shell: bash
         run: cp -r bin dist/TornadoStream/bin && cp THIRD_PARTY.md dist/TornadoStream/
       - name: Test the .exe
         shell: bash
         run: PATH="$PATH:$PWD/bin" python tests/smoke.py "$PWD/dist/TornadoStream/TornadoStream.exe"
+      - name: Test the floating button on a real browser window
+        shell: bash
+        run: python tests/motion_test.py && PATH="$PATH:$PWD/bin" python tests/overlay_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overlay-screenshot
+          path: overlay.png
+          if-no-files-found: ignore
       - name: Build the installer
         shell: pwsh
         run: |
@@ -81,8 +90,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: windows
           path: out
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: out
       - run: gh release upload "$TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

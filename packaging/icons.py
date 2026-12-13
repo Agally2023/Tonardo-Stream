@@ -2,34 +2,14 @@
 
 Run after changing the design (needs Pillow): python packaging/icons.py
 """
-import math
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-RADIUS, GAP = 8.1, 8.6  # hexagon size and spacing on a 48 x 48 canvas
-ARROW = [(21.7, 18.5), (26.3, 18.5), (26.3, 24), (29.8, 24), (24, 30.2), (18.2, 24), (21.7, 24)]
-
-
-def hexagon(cx, cy):
-    return [(cx + RADIUS * math.cos(math.radians(a)), cy + RADIUS * math.sin(math.radians(a)))
-            for a in range(-90, 270, 60)]
-
-
-def cells():
-    """Six cells around a darker middle one."""
-    step = GAP * math.sqrt(3)
-    ring = [(24 + step * math.cos(math.radians(a)), 24 + step * math.sin(math.radians(a)))
-            for a in range(0, 360, 60)]
-    greens = ["#22C55E", "#16A34A"] * 3
-    return [(hexagon(x, y), color) for (x, y), color in zip(ring, greens)] + [(hexagon(24, 24), "#166534")]
-
-
-def shapes():
-    return cells() + [(ARROW, "#FFFFFF")]
-
-
+sys.path.insert(0, str(ROOT))
+from packaging_icons import shapes  # noqa: E402
 def path(points):
     return "M" + "L".join(f"{x:.1f},{y:.1f}" for x, y in points) + "z"
 
