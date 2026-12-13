@@ -1,12 +1,34 @@
+// A green honeycomb floats on the active video. Clicking it offers the download choices.
 (() => {
-  const button = document.createElement('button');
-  button.id = 'vd-button';
-  button.style.cssText = 'position:fixed;z-index:2147483647;display:none;background:#2563eb;color:#fff;' +
-    'border:0;border-radius:6px;padding:8px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;' +
-    'box-shadow:0 2px 8px #0008';
+  const QUALITIES = [['best', 'Best quality'], ['1080', 'Up to 1080p'], ['720', 'Up to 720p'],
+    ['480', 'Up to 480p'], ['audio', 'Audio only (MP3)']];
+
+  // A shadow root keeps the page's styles away from the button.
+  const host = document.createElement('tornado-stream'); // own tag, so page styles miss it
+  host.id = 'tornado-stream';
+  host.style.cssText = 'all:initial;position:fixed;z-index:2147483647;display:none';
+  const root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = `<style>
+    .wrap { font: 600 13px system-ui, sans-serif; display: flex; flex-direction: column; align-items: flex-end; gap: 4px }
+    button { border: 0; cursor: pointer; font: inherit; color: #fff }
+    #hex { background: none; padding: 0; line-height: 0; filter: drop-shadow(0 2px 4px #000a) }
+    #hex:hover { transform: scale(1.1) }
+    #menu, #note { background: #111; color: #fff; border: 1px solid #16a34a; border-radius: 8px; box-shadow: 0 4px 14px #0009 }
+    #menu { display: flex; flex-direction: column; min-width: 180px; overflow: hidden }
+    #menu button { background: none; text-align: left; padding: 9px 14px }
+    #menu button:hover { background: #166534 }
+    #note { padding: 6px 10px; max-width: 240px }
+    [hidden] { display: none !important }
+  </style>
+  <div class="wrap">
+    <button id="hex" title="Download with Tornado Stream">${TORNADO_ICON}</button>
+    <div id="note" hidden></div>
+    <div id="menu" hidden></div>
+  </div>`;
+  const hex = root.getElementById('hex'), menu = root.getElementById('menu'), note = root.getElementById('note');
+
   let video = null, busy = false;
-  const label = '⬇ Download video';
-  button.textContent = label;
+  const dismissed = new WeakSet();
 
   // In feeds the page address is not the video's, so look for the post's own link.
   function videoUrl(v) {
@@ -20,53 +42,111 @@
     return location.href;
   }
 
-  // Sites lay controls over the video, so check everything under the pointer.
-  document.addEventListener('mousemove', e => {
-    if (busy || e.target === button) return;
-    const v = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.tagName === 'VIDEO');
-    const r = v && v.getBoundingClientRect();
-    if (!r || r.width < 200 || r.height < 120) { button.style.display = 'none'; return; }
-    if (v !== video) { video = v; button.textContent = label; }
-    (document.fullscreenElement || document.documentElement).appendChild(button);
-    button.style.display = 'block';
-    button.style.top = Math.max(r.top + 8, 8) + 'px';
-    button.style.left = Math.max(r.right - button.offsetWidth - 8, 8) + 'px';
-  }, { passive: true, capture: true });
+  // These sites need the post's address. Elsewhere the video's own file is the sure way
+  // to get the one the button is on, even when the page holds several.
+  const SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|reddit\.com|twitch\.tv)$/;
 
-  addEventListener('scroll', () => { if (!busy) button.style.display = 'none'; }, { passive: true, capture: true });
+  function target(v) {
+    if (!SITES.test(location.hostname) && /^https?:/.test(v.currentSrc)) {
+      return { url: v.currentSrc, referer: location.origin + '/', title: document.title };
+    }
+    return { url: videoUrl(v) };
+  }
+
+  // How much of a video is on screen. Small or hidden ones do not count.
+  function visibleArea(v) {
+    const r = v.getBoundingClientRect();
+    if (r.width < 200 || r.height < 120 || getComputedStyle(v).visibility === 'hidden') return 0;
+    return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) *
+      Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+  }
+
+  // The active video is the one playing, or failing that the largest on screen.
+  function activeVideo() {
+    let best = null, bestScore = 0;
+    for (const v of document.querySelectorAll('video')) {
+      const area = dismissed.has(v) ? 0 : visibleArea(v);
+      const score = area && area + (v.paused ? 0 : 1e9);
+      if (score > bestScore) { best = v; bestScore = score; }
+    }
+    return best;
+  }
+
+  function place() {
+    // Stay with the same video while its menu or download is showing.
+    if (!((busy || !menu.hidden) && video?.isConnected)) {
+      const next = activeVideo();
+      if (next !== video && !busy) { menu.hidden = note.hidden = true; }
+      video = next || (busy ? video : null);
+    }
+    const r = video?.isConnected && visibleArea(video) && video.getBoundingClientRect();
+    // Nothing can be drawn over a video element that is itself full screen.
+    const full = document.fullscreenElement;
+    if (!r || full?.tagName === 'VIDEO') { host.style.display = 'none'; return; }
+    const parent = full || document.documentElement;
+    if (host.parentNode !== parent) parent.appendChild(host);
+    host.style.display = 'block';
+    host.style.top = Math.max(r.top + 8, 8) + 'px';
+    host.style.right = Math.max(document.documentElement.clientWidth - r.right + 8, 8) + 'px';
+  }
+
+  setInterval(place, 500);
+  for (const event of ['scroll', 'resize', 'play', 'fullscreenchange']) {
+    addEventListener(event, place, { passive: true, capture: true });
+  }
+
+  function say(text) {
+    note.textContent = note.title = text;
+    note.hidden = !text;
+  }
 
   function finish(text) {
-    button.textContent = text;
-    button.title = text;
-    setTimeout(() => { busy = false; button.textContent = label; button.style.display = 'none'; }, 5000);
+    say(text);
+    setTimeout(() => { busy = false; say(''); }, 6000);
   }
 
-  button.addEventListener('click', async e => {
-    e.preventDefault(); e.stopPropagation();
-    if (busy || !e.isTrusted) return; // ignore clicks faked by the page
-    busy = true;
-    button.textContent = 'Starting…';
-    try {
-      const res = await chrome.runtime.sendMessage({ type: 'download', url: videoUrl(video) });
-      if (res.error) return finish(res.error);
-      follow(res.id, true);
-    } catch { finish('Reload this page and try again'); }
-  });
-
-  function follow(id, mayRetry) {
+  function follow(id, quality, mayRetry) {
     const timer = setInterval(async () => {
-        const job = await chrome.runtime.sendMessage({ type: 'status', id });
-        const failed = job.error || job.message.startsWith('Failed');
-        button.textContent = job.error || (failed ? 'Download failed' : job.done ? '✔ Saved' : job.message);
-        if (!job.done && !job.error) return;
-        clearInterval(timer);
-        // The page link did not work, so try the video stream the browser saw.
-        if (failed && !job.error && mayRetry) {
-          const res = await chrome.runtime.sendMessage({ type: 'downloadStream' });
-          if (res.id) return follow(res.id, false);
-        }
-        finish(button.textContent);
-        button.title = job.message || job.error;
-      }, 1000);
+      let job;
+      try { job = await chrome.runtime.sendMessage({ type: 'status', id }); }
+      catch { job = { error: 'Reload this page and try again' }; }
+      const failed = job.error || job.message.startsWith('Failed');
+      say(job.error || (failed ? job.message : job.done ? '✔ Saved' : job.message));
+      if (!job.done && !job.error) return;
+      clearInterval(timer);
+      // The page link did not work, so try the video stream the browser saw.
+      if (failed && !job.error && mayRetry) {
+        const res = await chrome.runtime.sendMessage({ type: 'downloadStream', quality });
+        if (res.id) return follow(res.id, quality, false);
+      }
+      finish(note.textContent);
+    }, 1000);
   }
+
+  async function start(quality) {
+    menu.hidden = true;
+    busy = true;
+    say('Starting…');
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'download', ...target(video), quality });
+      if (res.error) return finish(res.error);
+      follow(res.id, quality, true);
+    } catch { finish('Reload this page and try again'); }
+  }
+
+  function item(label, action) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', e => { if (e.isTrusted) action(); }); // ignore clicks faked by the page
+    menu.append(b);
+  }
+  for (const [value, label] of QUALITIES) item(label, () => start(value));
+  item('✕ Hide on this video', () => { dismissed.add(video); menu.hidden = true; video = null; place(); });
+
+  hex.addEventListener('click', e => { if (e.isTrusted && !busy) menu.hidden = !menu.hidden; });
+  // Keep clicks on the button from also pausing or opening the video underneath.
+  for (const event of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']) {
+    host.addEventListener(event, e => e.stopPropagation());
+  }
+  addEventListener('click', e => { if (e.target !== host) menu.hidden = true; }, true);
 })();

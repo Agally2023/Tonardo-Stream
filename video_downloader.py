@@ -265,7 +265,8 @@ if __name__ == "__main__":
         print("ffmpeg not found: quality may be limited and audio won't convert to MP3.")
     if not ARIA2:
         print("aria2 not found: turbo mode is off.")
-    if not os.environ.get("NO_BROWSER"):
+    # --background is used when Windows starts the app at sign-in.
+    if not (os.environ.get("NO_BROWSER") or "--background" in sys.argv):
         threading.Timer(1, webbrowser.open, [address]).start()
     sys.stdout.flush()
     try:

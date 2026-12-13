@@ -82,7 +82,7 @@ async function downloadStream(tabId, url, quality) {
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m.type === 'download') download(m.url, m.quality).then(reply);
+  if (m.type === 'download') download(m.url, m.quality, { referer: m.referer, title: m.title, userAgent: navigator.userAgent }).then(reply);
   else if (m.type === 'status') status(m.id).then(reply);
   else if (m.type === 'streams') streams(m.tabId).then(reply);
   else if (m.type === 'downloadStream') downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality).then(reply);
