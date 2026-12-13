@@ -65,12 +65,31 @@ def main():
 
                 open_page = open_folder = quit = lambda self: None
 
+            rect = overlay.window_rect(hwnd)
+            shots = []
+            for _ in range(3):
+                shots.append(ImageGrab.grab(rect, all_screens=True))
+                time.sleep(0.6)
+            print("window", rect, "url", overlay.read_url(hwnd),
+                  "motion", [overlay.find_motion(a, b) for a, b in zip(shots, shots[1:])], flush=True)
+            import uiautomation as auto
+
+            def show(control, depth):
+                if control.ControlTypeName == "EditControl":
+                    print("edit:", depth, control.Name, repr(control.GetValuePattern().Value), flush=True)
+                if depth < 16 and control.ControlTypeName != "DocumentControl":
+                    for child in control.GetChildren():
+                        show(child, depth + 1)
+
+            show(auto.ControlFromHandle(hwnd), 0)
             button = overlay.Button(App())
             result = {}
 
             def check():
                 target = button.watcher.target
                 result["target"] = target
+                w = button.watcher
+                print("watcher", w.hwnd, w.url, w.box, w.seen, flush=True)
                 if target:
                     result["button"] = (button.root.winfo_rootx(), button.root.winfo_rooty(),
                                         button.root.winfo_width())
