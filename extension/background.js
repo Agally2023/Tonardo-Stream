@@ -8,16 +8,19 @@ async function cookiesFor(urls) {
 }
 
 // Streams seen on the tab, tried if the page link cannot be read. Playlists come first.
-async function fallbacksFor(tabId, url) {
+// A button inside an embedded player also tries the address of the page around it.
+async function fallbacksFor(tabId, url, page) {
   if (tabId === undefined) return [];
   const list = await streams(tabId);
-  return [...list.filter(s => s.kind !== 'Video file'), ...list.filter(s => s.kind === 'Video file')]
+  const found = [...list.filter(s => s.kind !== 'Video file'), ...list.filter(s => s.kind === 'Video file')]
     .filter(s => s.url !== url).slice(0, 3);
+  if (page && page !== url) found.push({ url: page });
+  return found;
 }
 
-async function download(url, quality, extra = {}, tabId) {
+async function download(url, quality, extra = {}, tabId, page) {
   quality = quality || (await chrome.storage.local.get('quality')).quality || 'best';
-  const fallbacks = await fallbacksFor(tabId, url);
+  const fallbacks = await fallbacksFor(tabId, url, page);
   const cookies = await cookiesFor([url, ...fallbacks.map(f => f.url)]);
   try {
     const r = await fetch(APP + '/download', {
@@ -97,12 +100,19 @@ async function downloadStream(tabId, url, quality) {
   return download(s.url, quality, { referer: s.referer, title: tab.title, userAgent: navigator.userAgent });
 }
 
+// Sites whose own page address is the one the app can read.
+const SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|reddit\.com|twitch\.tv)$/;
+const onSite = url => /^https?:/.test(url) && SITES.test(new URL(url).hostname);
+
 // Use the detected playlist when there is one; it is the video the player is loading.
-async function downloadVideo(m, tabId) {
+async function downloadVideo(m, tabId, frameId, tabUrl) {
+  // The address of an embedded frame (an overlay, an advert) is often refused on its own.
+  const page = frameId > 0 && /^https?:/.test(tabUrl) ? tabUrl : undefined;
+  if (page && onSite(page) && !onSite(m.url)) return download(page, m.quality, {}, tabId);
   const stream = m.preferStream && (await streams(tabId)).find(s => s.kind !== 'Video file');
-  if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId);
+  if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId, page);
   const tab = await chrome.tabs.get(tabId);
-  return download(stream.url, m.quality, { referer: stream.referer, title: tab.title }, tabId);
+  return download(stream.url, m.quality, { referer: stream.referer, title: tab.title }, tabId, page);
 }
 
 // Lets the app show whether the extension is installed and talking to it.
@@ -115,7 +125,7 @@ function greet() {
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   greet();
-  if (m.type === 'download') downloadVideo(m, sender.tab?.id ?? m.tabId).then(reply);
+  if (m.type === 'download') downloadVideo(m, sender.tab?.id ?? m.tabId, sender.frameId, sender.tab?.url).then(reply);
   else if (m.type === 'status') status(m.id).then(reply);
   else if (m.type === 'streams') streams(m.tabId ?? sender.tab.id).then(reply);
   else if (m.type === 'downloadStream') downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality).then(reply);

@@ -191,6 +191,10 @@ def options(headers, cookies, turbo):
     return opts
 
 
+class LiveVideo(Exception):
+    pass
+
+
 def fetch(url, quality, job, headers, title, cookies, work, turbo):
     """Stage 1: download the video and audio as they are. Returns (parts, name)."""
     select = dict(options(headers, cookies, turbo),
@@ -203,6 +207,9 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
         info = next(iter(info["entries"]), None)
         if not info:
             raise RuntimeError("No video was found on this page.")
+    if info.get("is_live"):
+        # Recording a broadcast would run until it ends, with no progress to show.
+        raise LiveVideo("This is a live broadcast. Download it after it has ended.")
     chosen = info.get("requested_formats") or [info]
     ids = [f["format_id"] for f in chosen]
     job["title"] = title or info.get("title") or url
@@ -237,6 +244,9 @@ def explain(error):
     if "Unsupported URL" in text:
         return ("This page cannot be read from its link alone. Open it in your browser, play "
                 "the video and click the green Tornado Stream button.")
+    if "HTTP Error 404" in text or "HTTP Error 403" in text:
+        return ("The site refused the video's address. Reload the page, play the video for a "
+                "few seconds, then click the green button again.")
     if "DRM" in text:
         return "This video is copy-protected (DRM) and cannot be downloaded."
     return text
@@ -271,6 +281,9 @@ def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
             job.update(download=0, message="Finding the video...")
             try:
                 parts, name = fetch(source, quality, job, head, title, jar, work, turbo)
+            except LiveVideo as e:
+                error = str(e)
+                continue
             except Exception as e:
                 error = error or explain(e)  # the page's own error is the clearest
                 continue
@@ -428,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
             url, quality = data["url"], data["quality"]
             assert urlparse(url).scheme in ("http", "https")
             assert quality in ("best", "1080", "720", "480", "audio")
-            fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:3]
+            fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:4]
             cookies = [c for c in data.get("cookies", []) if isinstance(c, dict)]
         except Exception:
             return self.send({"error": "Enter a valid http or https link."}, 400)
