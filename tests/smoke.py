@@ -52,6 +52,7 @@ def main():
         subprocess.run(make + [str(site / "sample.mp4")], check=True)
         subprocess.run(make + ["-f", "hls", "-hls_time", "1", "-hls_list_size", "0",
                                str(site / "index.m3u8")], check=True)
+        subprocess.run(make + ["-f", "dash", str(site / "split.mpd")], check=True)
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(site)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
@@ -71,18 +72,29 @@ def main():
             download({"url": base + "/sample.mp4", "quality": "audio"})
             download({"url": base + "/index.m3u8", "quality": "best",
                       "title": 'My: "stream" 100%', "referer": base + "/"})
+            job = download({"url": base + "/split.mpd", "quality": "best", "title": "merged"})
+            assert job["convert"] == 100 and job["download"] == 100, job
+            download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",
+                      "fallbacks": [{"url": base + "/index.m3u8"}],
+                      "cookies": [{"domain": "127.0.0.1", "name": "a", "value": "b"}]})
+            about = json.loads(get("/about"))
+            assert about["ffmpeg"] and about["aria2"], "a bundled tool is missing"
             files = sorted(p.name for p in (home / "Downloads" / "TornadoStream").iterdir())
             print(files)
             assert any(f.endswith("best.mp4") and f.startswith("sample") for f in files), files
             assert any(f.endswith(".mp3") for f in files), files
             assert any(f.startswith("My stream 100 [") for f in files), files
+            assert any(f.startswith("fallback [") for f in files), files
+            merged = next(f for f in files if f.startswith("merged ["))
+            streams = subprocess.run(["ffmpeg", "-i", str(home / "Downloads" / "TornadoStream" / merged)],
+                                     capture_output=True, text=True).stderr
+            assert "Video:" in streams and "Audio:" in streams, streams
         finally:
             app.kill()
             app.wait()
             server.shutdown()
             text = log.read_text(errors="replace")
             print(text)
-        assert "not found" not in text, "a bundled tool is missing"
         print("Smoke test passed")
 
 

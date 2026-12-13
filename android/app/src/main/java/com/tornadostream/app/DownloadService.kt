@@ -13,10 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
-import com.yausername.aria2c.Aria2c
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -24,12 +21,14 @@ import java.util.concurrent.Executors
 /** What the screen shows about the current download. */
 object Status {
     @Volatile var message = ""
-    @Volatile var percent = 0
+    @Volatile var download = 0
+    @Volatile var convert = 0
     @Volatile var listener: (() -> Unit)? = null
 
-    fun set(message: String, percent: Int = this.percent) {
+    fun set(message: String, download: Int = this.download, convert: Int = this.convert) {
         this.message = message
-        this.percent = percent
+        this.download = download
+        this.convert = convert
         listener?.invoke()
     }
 }
@@ -76,56 +75,27 @@ class DownloadService : Service() {
     private fun download(url: String, quality: String) {
         val folder = File(cacheDir, "download-" + UUID.randomUUID())
         try {
-            Status.set("Preparing...", 0)
-            YoutubeDL.getInstance().init(applicationContext)
-            FFmpeg.init(applicationContext)
-            Aria2c.init(applicationContext)
+            Status.set("Preparing...", 0, 0)
+            val engine = Engine(applicationContext)
+            engine.init()
             if (!updated) {
                 // Video sites change often. If the update fails, the built-in copy is used.
                 runCatching {
                     YoutubeDL.getInstance().updateYoutubeDL(applicationContext, YoutubeDL.UpdateChannel._STABLE)
                 }.onSuccess { updated = true }
             }
-            // Some sites refuse multiple connections, so retry without turbo.
-            try {
-                fetch(url, quality, folder, turbo = true)
-            } catch (e: Exception) {
-                folder.deleteRecursively()
-                Status.set("Retrying...", 0)
-                fetch(url, quality, folder, turbo = false)
-            }
-            val files = folder.listFiles().orEmpty()
-                .filter { it.isFile && it.extension !in listOf("part", "ytdl", "aria2") }
-            check(files.isNotEmpty()) { "Nothing was downloaded." }
-            files.forEach(::publish)
-            Status.set("Saved in Download/TornadoStream", 100)
+            val result = engine.download(url, quality, folder,
+                { Status.set("Downloading $it%", it) },
+                { Status.set("Converting $it%", convert = it) })
+            result.files.forEach(::publish)
+            Status.set("Saved in Download/TornadoStream" + result.note)
         } catch (e: Exception) {
-            Status.set("Failed: " + (e.message ?: e.javaClass.simpleName).trim().takeLast(300), 0)
+            val error = e.message ?: e.javaClass.simpleName
+            Status.set("Failed: " + if ("Unsupported URL" in error)
+                "This page cannot be read from its link. Try the link of the video itself."
+                else error.trim().takeLast(300))
         } finally {
             folder.deleteRecursively()
-        }
-    }
-
-    private fun fetch(url: String, quality: String, folder: File, turbo: Boolean) {
-        folder.mkdirs()
-        val request = YoutubeDLRequest(url)
-        request.addOption("-o", "${folder.absolutePath}/%(title).80B [%(id)s] $quality.%(ext)s")
-        request.addOption("--no-playlist")
-        request.addOption("--concurrent-fragments", 8)
-        if (turbo) {
-            request.addOption("--downloader", "libaria2c.so")
-            request.addOption("--downloader-args", "aria2c:-x8 -s8 -k1M")
-        }
-        if (quality == "audio") {
-            request.addOption("-f", "bestaudio/best")
-            request.addOption("-x")
-            request.addOption("--audio-format", "mp3")
-        } else {
-            request.addOption("-f", "bv*+ba/b")
-            if (quality != "best") request.addOption("-S", "res:$quality")
-        }
-        YoutubeDL.getInstance().execute(request, UUID.randomUUID().toString()) { percent, _, _ ->
-            if (percent >= 0) Status.set("Downloading ${percent.toInt()}%", percent.toInt())
         }
     }
 

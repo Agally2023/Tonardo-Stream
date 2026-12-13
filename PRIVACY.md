@@ -12,10 +12,14 @@ Tornado Stream has no ads or analytics, and nothing is sold.
 - When you choose to download, it sends the link, and for a detected video also the page title,
   the site's address and your browser's version, to the Tornado Stream app on your own computer
   (`127.0.0.1`).
+- With a download it also sends that site's cookies, so the app can open the video as your browser
+  does. They go only to the app on your computer, are kept in a temporary file for that download,
+  and are then deleted. The app sends them only to the sites they belong to.
 - It sends nothing anywhere else.
 
 ## Windows app and Python app
 - It connects to the video's website to download it, and saves the file in your Downloads folder.
+- The Update tab asks GitHub for the latest release.
 - Accounts are optional and only exist if `config.json` names a Supabase project. Then your email
   and password go to Supabase to sign you in, and each download's link, title, quality and time are
   stored there. Each account can read only its own history. The owner of that Supabase project can

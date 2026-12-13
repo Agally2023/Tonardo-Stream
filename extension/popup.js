@@ -6,7 +6,7 @@ chrome.storage.local.get('quality').then(s => { if (s.quality) q.value = s.quali
 q.onchange = () => chrome.storage.local.set({ quality: q.value });
 document.getElementById('go').onclick = async () => {
   const tab = await currentTab();
-  report(await chrome.runtime.sendMessage({ type: 'download', url: tab.url, quality: q.value }));
+  report(await chrome.runtime.sendMessage({ type: 'download', url: tab.url, quality: q.value, title: '', tabId: tab.id }));
 };
 
 (async () => {
