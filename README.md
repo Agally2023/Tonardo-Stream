@@ -3,21 +3,43 @@
 A local downloader (built on yt-dlp) with a browser extension that shows a download button on videos.
 
 ## Download
-Get `tornado-stream.zip` from the [latest release](https://github.com/Agally2023/Tonardo-Stream/releases/latest), unzip it, then follow the setup below.
+From the [latest release](https://github.com/Agally2023/Tonardo-Stream/releases/latest):
 
-## Setup
-1. Install Python, [ffmpeg](https://ffmpeg.org/download.html) and [Deno](https://deno.com/). For turbo speed, also install [aria2](https://aria2.github.io/).
-   On Windows: `winget install aria2.aria2 Gyan.FFmpeg DenoLand.Deno`
-2. Start the app: double-click `start.bat` on Windows, or run
-   `pip install -U -r requirements.txt && python video_downloader.py`. Keep it running.
-3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**,
-   choose **Load unpacked** and select the `extension` folder.
+| File | For |
+|---|---|
+| `TornadoStream-Setup.exe` | Windows 10 or 11 (64-bit). Everything is included. |
+| `TornadoStream.apk` | Android 10 or newer |
+| `TornadoStream-extension.zip` | The browser extension on its own |
+
+## Windows
+1. Run `TornadoStream-Setup.exe`. It is not code-signed, so Windows may warn you:
+   choose **More info**, then **Run anyway**.
+2. Keep the Tornado Stream window open while you download.
+3. In Chrome, Edge or Brave open `chrome://extensions`, turn on **Developer mode**, choose
+   **Load unpacked** and select `%LOCALAPPDATA%\Programs\TornadoStream\extension`.
 4. Reload your open tabs.
+
+## Android
+1. Open `TornadoStream.apk` on the phone and allow installing from that source.
+2. In your browser or video app, tap **Share** and pick **Tornado Stream**, then **Download**.
+
+Phone browsers such as Chrome do not take extensions, so Share does that job.
+Files are saved to `Download/TornadoStream`. The Android app has no sign-in or history.
+To install a newer build, uninstall the old one first.
+
+## Run from source
+Install Python, ffmpeg, Deno and aria2, then double-click `start.bat` or run
+`pip install -U -r requirements.txt && python video_downloader.py`.
+
+## Updating
+Video sites change often. The Android app updates its downloader itself. For Windows, open
+**Actions > Build apps > Run workflow** on GitHub and install the new build, or publish a new release.
 
 ## Use
 - Hover over a video and click **Download video**.
 - Or right-click a link or video and choose **Download this video**.
-- Click the extension icon to choose the quality.
+- Click the extension icon to choose the quality, or to download a video stream it detected
+  on the page (MP4, HLS, DASH). Play the video first. The number on the icon counts them.
 
 Files are saved to `Downloads/TornadoStream`.
 
@@ -29,6 +51,6 @@ Files are saved to `Downloads/TornadoStream`.
 ## Accounts and history (Supabase)
 1. Run `supabase/schema.sql` in your project's SQL editor.
 2. Copy `config.example.json` to `config.json` and put in the project URL and publishable key.
-3. Restart the app, open http://127.0.0.1:8765 and create an account.
+3. On Windows, put `config.json` next to `TornadoStream.exe`. Restart the app, open http://127.0.0.1:8765 and create an account.
 
 Without `config.json` the app runs with no accounts.

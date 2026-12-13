@@ -6,9 +6,12 @@ Turbo:  install aria2 to download files over several connections at once.
 Run:    python video_downloader.py
 Only download content you own or have permission to save.
 """
+import hashlib
 import json
 import os
+import re
 import shutil
+import sys
 import threading
 import uuid
 import webbrowser
@@ -27,6 +30,9 @@ HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
 ANDROID = Path.home() / "storage" / "downloads"   # Termux
 BASE = ANDROID if ANDROID.exists() else Path.home() / "Downloads"
 OUT = BASE / "TornadoStream"
+# The Windows build ships ffmpeg, Deno and aria2 in a "bin" folder beside the .exe.
+APP_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+os.environ["PATH"] = str(APP_DIR / "bin") + os.pathsep + os.environ.get("PATH", "")
 FFMPEG = shutil.which("ffmpeg") is not None
 ARIA2 = shutil.which("aria2c") is not None
 JOBS = {}
@@ -95,9 +101,26 @@ async function go(){
 </script>"""
 
 
-def options(quality, job, turbo):
+def clean_title(title):
+    """Make a page title safe to use as a file name."""
+    title = re.sub(r'[\\/:*?"<>|%\x00-\x1f]+', " ", title)
+    return " ".join(title.split()).encode()[:80].decode(errors="ignore").strip(" .")
+
+
+def extras(data):
+    """Optional details the extension sends with a video stream it detected."""
+    headers = {}
+    for key, name in (("referer", "Referer"), ("userAgent", "User-Agent")):
+        value = data.get(key)
+        if isinstance(value, str) and value.isprintable() and value:
+            headers[name] = value[:2000]
+    title = data.get("title")
+    return headers, clean_title(title) if isinstance(title, str) else ""
+
+
+def options(url, quality, job, turbo, headers, title):
     def progress(d):
-        job["title"] = d.get("info_dict", {}).get("title", "")
+        job["title"] = title or d.get("info_dict", {}).get("title", "")
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if d["status"] == "downloading" and total:
             job["percent"] = d["downloaded_bytes"] * 100 / total
@@ -105,8 +128,12 @@ def options(quality, job, turbo):
         elif d["status"] == "finished":
             job["message"] = "Processing..."
 
+    # A bare stream is usually called "master" or "index", so prefer the page title.
+    name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title
+            else "%(title).80B [%(id)s]")
     opts = {
-        "outtmpl": str(OUT / f"%(title).80B [%(id)s] {quality}.%(ext)s"),
+        "outtmpl": str(OUT / f"{name} {quality}.%(ext)s"),
+        "http_headers": headers,
         "noplaylist": True,
         "progress_hooks": [progress],
         "quiet": True,
@@ -131,15 +158,15 @@ def options(quality, job, turbo):
     return opts
 
 
-def run(url, quality, job):
+def run(url, quality, job, headers, title):
     # Some sites refuse multiple connections, so fall back to a normal download.
     for turbo in ([True, False] if ARIA2 else [False]):
         if turbo:
             job["message"] = "Downloading (turbo)..."
         try:
-            with yt_dlp.YoutubeDL(options(quality, job, turbo)) as ydl:
+            with yt_dlp.YoutubeDL(options(url, quality, job, turbo, headers, title)) as ydl:
                 info = ydl.extract_info(url, download=True)
-            job.update(title=info.get("title", url), percent=100,
+            job.update(title=title or info.get("title", url), percent=100,
                        message=f"Saved in {OUT}")
             if cloud.ENABLED:
                 try:
@@ -217,20 +244,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Enter a valid http or https link."}, 400)
         job_id = uuid.uuid4().hex
         JOBS[job_id] = {"title": "", "percent": 0, "message": "Starting...", "done": False}
-        threading.Thread(target=run, args=(url, quality, JOBS[job_id]), daemon=True).start()
+        threading.Thread(target=run, args=(url, quality, JOBS[job_id], *extras(data)),
+                         daemon=True).start()
         self.send({"id": job_id})
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
     address = f"http://{HOST}:{PORT}"
+    # On Windows, address reuse would let a second copy take the same port.
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
+    try:
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError:
+        print(f"Tornado Stream is already running at {address}")
+        webbrowser.open(address)
+        raise SystemExit
     print(f"Open {address}  (Ctrl+C to stop)\nSaving to {OUT}")
     if not FFMPEG:
         print("ffmpeg not found: quality may be limited and audio won't convert to MP3.")
     if not ARIA2:
         print("aria2 not found: turbo mode is off.")
-    threading.Timer(1, webbrowser.open, [address]).start()
+    if not os.environ.get("NO_BROWSER"):
+        threading.Timer(1, webbrowser.open, [address]).start()
+    sys.stdout.flush()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

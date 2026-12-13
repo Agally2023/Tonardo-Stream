@@ -1,13 +1,34 @@
 {
   "manifest_version": 3,
   "name": "Tornado Stream",
-  "version": "1.0",
-  "description": "Puts a download button on videos. Needs video_downloader.py running on this computer.",
-  "permissions": ["activeTab", "contextMenus", "storage"],
-  "host_permissions": ["http://127.0.0.1:8765/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html" },
+  "version": "2.0",
+  "description": "Download videos from web pages. Needs the Tornado Stream app running on this computer.",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "storage",
+    "webRequest"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
   "content_scripts": [
-    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "all_frames": true }
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "all_frames": true
+    }
   ]
 }
