@@ -44,9 +44,13 @@ Install Python, ffmpeg, Deno and aria2, then double-click `start.bat` or run
 `pip install -U -r requirements.txt && python video_downloader.py`.
 
 ## Updating
-Both apps have an **Update** tab. On Windows it downloads and opens the newest installer from the
-latest release. On Android it updates the downloader engine, and opens the release page for a new
-app version (uninstall the old one first). Publish a release with a higher version to offer an update.
+On Windows, open the app's **Update** tab and click **Download and install**. It installs without
+questions, restarts, and refreshes the extension, including a copy you unzipped into Documents,
+Desktop or Downloads. The extension then reloads itself; refresh video pages that were open.
+On Android the tab updates the downloader engine; a new app version still has to be installed.
+
+Merging a pull request into `main` publishes a release when the version in `updater.py` is new.
+Raise it, and the matching numbers in the extension, installer and Android app (the test checks).
 
 ## Use
 - A green honeycomb floats on the video that is playing. Click it and choose a quality or audio only.

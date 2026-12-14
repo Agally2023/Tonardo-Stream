@@ -46,6 +46,13 @@ WINDOW = None
 QUITTING = False
 EXTENSION_SEEN = 0
 
+try:
+    import curl_cffi  # noqa: F401  (lets yt-dlp connect the way Chrome does)
+    from yt_dlp.networking.impersonate import ImpersonateTarget
+    IMPERSONATE = True
+except ImportError:
+    IMPERSONATE = False
+
 PAGE = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/icon.ico">
@@ -131,7 +138,7 @@ async function extension(){
   $('ext').textContent=a.extension?'Browser button: connected':'Browser button: not connected yet';
   $('setup').hidden=a.extension; $('folder').textContent=a.folder;
 }
-extension(); setInterval(extension,3000);
+extension(); setInterval(extension,3000); check();
 async function go(){
   const url=document.getElementById('url').value.trim(); if(!url)return;
   const r=await fetch('/download',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -164,7 +171,7 @@ def clean_title(title):
 def extras(data):
     """Optional details the extension sends with a video stream it detected."""
     headers = {}
-    for key, name in (("referer", "Referer"), ("userAgent", "User-Agent")):
+    for key, name in (("referer", "Referer"), ("origin", "Origin"), ("userAgent", "User-Agent")):
         value = data.get(key)
         if isinstance(value, str) and value.isprintable() and value:
             headers[name] = value[:2000]
@@ -184,6 +191,8 @@ def options(headers, cookies, turbo):
     }
     if cookies:
         opts["cookiefile"] = str(cookies)
+    if turbo is None:
+        opts["impersonate"] = ImpersonateTarget("chrome")
     if turbo:
         # aria2 splits ordinary files across connections, as IDM does.
         opts["external_downloader"] = {"http": "aria2c"}
@@ -271,10 +280,13 @@ def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
     with tempfile.TemporaryDirectory(dir=OUT, prefix=".working-", ignore_cleanup_errors=True) as tmp:
         jar = cookie_file(cookies, Path(tmp) / "cookies.txt") if cookies else None
         # The page first, then the video streams the browser saw on it.
-        sources = [(url, headers)] + [(f["url"], {**headers, "Referer": f.get("referer") or url})
+        sources = [(url, headers)] + [(f["url"], {**headers, **extras(f)[0],
+                                                  "Referer": f.get("referer") or url})
                                       for f in fallbacks]
         # Some sites refuse multiple connections, so each is also tried without turbo.
-        attempts = [(u, h, t) for u, h in sources for t in ([True, False] if ARIA2 else [False])]
+        # Last, look like Chrome to sites that turn other programs away.
+        ways = ([True, False] if ARIA2 else [False]) + ([None] if IMPERSONATE else [])
+        attempts = [(u, h, t) for u, h in sources for t in ways]
         for n, (source, head, turbo) in enumerate(attempts):
             work = Path(tmp) / str(n)
             work.mkdir()
@@ -323,7 +335,7 @@ def web_url(value):
 def self_update():
     try:
         updater.install(lambda p: UPDATE.update(message=f"Downloading update {p:.0f}%"))
-        UPDATE["message"] = "Follow the installer window."
+        UPDATE["message"] = "Installing. Tornado Stream will close and open again by itself."
         threading.Timer(2, quit_app).start()  # the installer replaces this program
     except Exception as e:
         UPDATE["message"] = f"Failed: {e}"
@@ -386,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"version": updater.VERSION, "ffmpeg": FFMPEG, "aria2": ARIA2,
                               # An open video page reports in at least this often.
                               "extension": time.time() - EXTENSION_SEEN < 3600,
+                              "extensionVersion": updater.extension_version(APP_DIR / "extension"),
                               "folder": str(APP_DIR / "extension")})
         if self.path == "/progress":
             return self.send(UPDATE)
@@ -459,6 +472,8 @@ def main():
         sys.stdout = sys.stderr = open(Path(tempfile.gettempdir()) / "TornadoStream.log", "a",
                                        encoding="utf-8", buffering=1)
     OUT.mkdir(parents=True, exist_ok=True)
+    if getattr(sys, "frozen", False):
+        threading.Thread(target=updater.sync_extension, args=(APP_DIR / "extension",), daemon=True).start()
     address = f"http://{HOST}:{PORT}"
     background = "--background" in sys.argv  # used when Windows starts the app at sign-in
     headless = bool(os.environ.get("NO_BROWSER"))

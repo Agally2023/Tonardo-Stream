@@ -30,7 +30,7 @@ jobs:
           get aria2.zip https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip
           cp tools/ffmpeg/*/bin/ffmpeg.exe tools/ffmpeg/*/bin/ffprobe.exe tools/deno/deno.exe tools/aria2/*/aria2c.exe bin/
       - name: Build the .exe
-        run: pyinstaller --noconfirm --name TornadoStream --windowed --icon windows/icon.ico --collect-all webview --collect-all yt_dlp --collect-all yt_dlp_ejs video_downloader.py
+        run: pyinstaller --noconfirm --name TornadoStream --windowed --icon windows/icon.ico --collect-all webview --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all curl_cffi video_downloader.py
       - name: Add the helper tools
         shell: bash
         run: cp -r bin dist/TornadoStream/bin && cp THIRD_PARTY.md windows/icon.ico dist/TornadoStream/
@@ -47,6 +47,15 @@ jobs:
           python packaging/extensions.py out
           npx --yes web-ext@10.10.0 lint --source-dir build/firefox
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Test the quiet update the app performs
+        shell: pwsh
+        run: |
+          $setup = Start-Process out\TornadoStream-Setup.exe -ArgumentList "/SILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
+          if (-not $setup.WaitForExit(180000)) { throw "the installer did not finish" }
+          Start-Sleep 20
+          if (-not (Get-Process TornadoStream -ErrorAction SilentlyContinue)) { throw "the app was not started again" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\TornadoStream\extension\sniff.js")) { throw "the extension was not installed" }
+          Stop-Process -Name TornadoStream -Force
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -128,3 +137,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
+
+  # After a pull request is merged: publish the version in updater.py, so that the
+  # app's Update tab finds it. Nothing happens if that version is already released.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [windows, android, android-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c "import updater; print(updater.VERSION)")
+          gh release view "v$version" >/dev/null 2>&1 && exit 0
+          gh release create "v$version" out/* --target "$GITHUB_SHA" --title "Tornado Stream $version" --generate-notes

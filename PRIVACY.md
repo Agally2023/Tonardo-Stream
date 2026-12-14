@@ -1,10 +1,12 @@
 # Tornado Stream privacy policy
 
-Last updated: 13 December 2026
+Last updated: 14 December 2026
 
 Tornado Stream has no ads or analytics, and nothing is sold.
 
 ## Browser extension
+- To find streams that are disguised as other files, it looks at the first few characters of what
+  a page's player downloads, to see whether it is a playlist. Nothing else is read or kept.
 - To find videos, it looks at the address, type and size of files that web pages load. It keeps up
   to 20 video addresses per tab in the browser's temporary storage, which is cleared when you load
   another page, close the tab or close the browser.

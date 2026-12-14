@@ -143,13 +143,13 @@
     }, 1000);
   }
 
-  async function start(quality) {
+  async function start(quality, stream) {
     menu.hidden = true;
     busy = true;
     say('Starting…');
     try {
       // A player fed from memory (blob:) has no address of its own, so use its stream.
-      const request = !video ? { type: 'downloadStream' } : {
+      const request = stream || !video ? { type: 'downloadStream', url: stream } : {
         type: 'download', ...target(video),
         preferStream: !SITES.test(location.hostname) && !/^https?:/.test(video.currentSrc)
       };
@@ -159,19 +159,37 @@
     } catch { finish('Reload this page and try again'); }
   }
 
-  function item(label, action) {
+  function item(label, action, box = menu) {
     const b = document.createElement('button');
     b.textContent = label;
     b.addEventListener('click', e => { if (e.isTrusted) action(); }); // ignore clicks faked by the page
-    menu.append(b);
+    box.append(b);
+  }
+  // Every stream the browser saw, in case the automatic choice is an advert or a trailer.
+  const found = document.createElement('div');
+  found.style.cssText = 'display:flex;flex-direction:column';
+  async function listStreams() {
+    let list = [];
+    try { list = await chrome.runtime.sendMessage({ type: 'streams' }); } catch { /* reloaded */ }
+    found.textContent = '';
+    list.slice(0, 5).forEach((s, i) => {
+      const name = new URL(s.url).pathname.split('/').pop().slice(-24);
+      item(`⬇ Stream ${i + 1}: ${s.master ? 'main ' : ''}${s.kind.split(' ')[0]} ${name}`,
+        () => start(undefined, s.url), found);
+    });
   }
   for (const [value, label] of QUALITIES) item(label, () => start(value));
   item('✕ Hide on this video', () => {
     if (video) dismissed.add(video); else cornerHidden = true;
     menu.hidden = true; video = null; place();
   });
+  menu.append(found);
 
-  hex.addEventListener('click', e => { if (e.isTrusted && !busy) menu.hidden = !menu.hidden; });
+  hex.addEventListener('click', e => {
+    if (!e.isTrusted || busy) return;
+    menu.hidden = !menu.hidden;
+    if (!menu.hidden) listStreams();
+  });
   // Keep clicks on the button from also pausing or opening the video underneath.
   for (const event of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']) {
     host.addEventListener(event, e => e.stopPropagation());

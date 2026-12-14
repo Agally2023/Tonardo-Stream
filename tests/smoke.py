@@ -16,6 +16,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP = "http://127.0.0.1:8799"
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -46,7 +47,24 @@ def download(body):
     return job
 
 
+def check_versions_and_sync():
+    """Every version number must match, or updates are missed."""
+    sys.path.insert(0, str(ROOT))
+    import updater
+    version = updater.VERSION
+    assert updater.extension_version(ROOT / "extension") == version
+    assert f"AppVersion={version}\n" in (ROOT / "windows/installer.iss").read_text()
+    assert f'versionName = "{version}"' in (ROOT / "android/app/build.gradle.kts").read_text()
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "unzipped" / "TornadoStream-extension"
+        copy.mkdir(parents=True)
+        (copy / "manifest.json").write_text('{"name": "Tornado Stream", "version": "2.4"}')
+        assert updater.sync_extension(ROOT / "extension", [Path(tmp)]) == [copy]
+        assert updater.extension_version(copy) == version and (copy / "sniff.js").exists()
+
+
 def main():
+    check_versions_and_sync()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         site, home = tmp / "site", tmp / "home"

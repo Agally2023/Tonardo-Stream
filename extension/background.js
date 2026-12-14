@@ -12,8 +12,7 @@ async function cookiesFor(urls) {
 async function fallbacksFor(tabId, url, page) {
   if (tabId === undefined) return [];
   const list = await streams(tabId);
-  const found = [...list.filter(s => s.kind !== 'Video file'), ...list.filter(s => s.kind === 'Video file')]
-    .filter(s => s.url !== url).slice(0, 3);
+  const found = list.filter(s => s.url !== url).slice(0, 3);
   if (page && page !== url) found.push({ url: page });
   return found;
 }
@@ -44,7 +43,7 @@ const enqueue = task => (queue = queue.then(task).catch(console.error));
 
 async function streams(tabId) {
   await queue;
-  return (await chrome.storage.session.get(key(tabId)))[key(tabId)] || [];
+  return ordered((await chrome.storage.session.get(key(tabId)))[key(tabId)] || []);
 }
 
 function kindOf(url, type, size) {
@@ -64,6 +63,38 @@ function pageOf(d) {
   } catch { return ''; }
 }
 
+// Adds a stream to the tab's list, or notes that a known one is the main playlist.
+function remember(tabId, stream) {
+  enqueue(async () => {
+    const list = (await chrome.storage.session.get(key(tabId)))[key(tabId)] || [];
+    const known = list.find(s => s.url === stream.url);
+    if (known) {
+      if (stream.master) Object.assign(known, { kind: stream.kind, master: true });
+    } else {
+      // When full, a playlist is worth more than an old single file.
+      if (list.length >= 20) {
+        const spare = list.findIndex(s => s.kind === 'Video file');
+        if (spare < 0 || stream.kind === 'Video file') return;
+        list.splice(spare, 1);
+      }
+      list.push(stream);
+    }
+    await chrome.storage.session.set({ [key(tabId)]: list });
+    await chrome.action.setBadgeText({ tabId, text: String(list.length) });
+  });
+}
+
+// The player's own request details. Sites often refuse a download that lacks them.
+const sent = new Map();
+const web = { urls: ['http://*/*', 'https://*/*'], types: ['xmlhttprequest', 'media', 'other'] };
+// Chrome hides Referer and Origin unless asked for them; Firefox has no such option.
+const extra = chrome.webRequest.OnSendHeadersOptions?.EXTRA_HEADERS;
+chrome.webRequest.onSendHeaders.addListener(d => {
+  const header = name => d.requestHeaders.find(h => h.name.toLowerCase() === name)?.value || '';
+  sent.set(d.url, { referer: header('referer'), origin: header('origin') });
+  if (sent.size > 300) sent.delete(sent.keys().next().value);
+}, web, extra ? ['requestHeaders', extra] : ['requestHeaders']);
+
 chrome.webRequest.onHeadersReceived.addListener(d => {
   if (d.tabId < 0 || d.statusCode >= 300) return;
   const header = name => d.responseHeaders.find(h => h.name.toLowerCase() === name)?.value || '';
@@ -71,14 +102,12 @@ chrome.webRequest.onHeadersReceived.addListener(d => {
   const size = Number(header('content-range').split('/')[1] || header('content-length'));
   const kind = kindOf(d.url, header('content-type').toLowerCase(), size);
   if (!kind) return;
-  enqueue(async () => {
-    const list = (await chrome.storage.session.get(key(d.tabId)))[key(d.tabId)] || [];
-    if (list.length >= 20 || list.some(s => s.url === d.url)) return;
-    list.push({ url: d.url, kind, referer: pageOf(d) });
-    await chrome.storage.session.set({ [key(d.tabId)]: list });
-    await chrome.action.setBadgeText({ tabId: d.tabId, text: String(list.length) });
-  });
-}, { urls: ['http://*/*', 'https://*/*'], types: ['xmlhttprequest', 'media', 'other'] }, ['responseHeaders']);
+  remember(d.tabId, { url: d.url, kind, referer: sent.get(d.url)?.referer || pageOf(d), origin: sent.get(d.url)?.origin || '' });
+}, web, ['responseHeaders']);
+
+// Main playlists first, then other playlists, then single files.
+const rank = s => s.master ? 0 : s.kind !== 'Video file' ? 1 : 2;
+const ordered = list => [...list].sort((a, b) => rank(a) - rank(b));
 
 function forget(tabId) {
   enqueue(() => chrome.storage.session.remove(key(tabId)));
@@ -93,11 +122,10 @@ chrome.tabs.onRemoved.addListener(forget);
 async function downloadStream(tabId, url, quality) {
   const list = await streams(tabId);
   // Playlists (HLS, DASH) cover the whole video, so they come before single files.
-  const s = url ? list.find(s => s.url === url)
-    : list.find(s => s.kind !== 'Video file') || list[0];
+  const s = url ? list.find(s => s.url === url) : list[0];
   if (!s) return { error: 'No video stream found. Play the video, then try again.' };
   const tab = await chrome.tabs.get(tabId);
-  return download(s.url, quality, { referer: s.referer, title: tab.title, userAgent: navigator.userAgent });
+  return download(s.url, quality, { referer: s.referer, origin: s.origin, title: tab.title, userAgent: navigator.userAgent });
 }
 
 // Sites whose own page address is the one the app can read.
@@ -112,19 +140,36 @@ async function downloadVideo(m, tabId, frameId, tabUrl) {
   const stream = m.preferStream && (await streams(tabId)).find(s => s.kind !== 'Video file');
   if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId, page);
   const tab = await chrome.tabs.get(tabId);
-  return download(stream.url, m.quality, { referer: stream.referer, title: tab.title }, tabId, page);
+  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: tab.title }, tabId, page);
 }
 
-// Lets the app show whether the extension is installed and talking to it.
+// Lets the app show whether the extension is installed and talking to it. The app also
+// says which version of the extension it has put on disk; reload to pick up a newer one.
 let greeted = 0;
-function greet() {
+const newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
+async function greet() {
   if (Date.now() - greeted < 20000) return;
   greeted = Date.now();
-  fetch(APP + '/about', { headers: { 'X-Tornado-Extension': '1' } }).catch(() => { greeted = 0; });
+  try {
+    const about = await (await fetch(APP + '/about', { headers: { 'X-Tornado-Extension': '1' } })).json();
+    const version = about.extensionVersion;
+    if (!version || !newer(version, chrome.runtime.getManifest().version)) return;
+    // At most every ten minutes, so a copy that was not updated does not keep reloading.
+    const { reloaded = {} } = await chrome.storage.local.get('reloaded');
+    if (reloaded.version === version && Date.now() - reloaded.at < 600000) return;
+    await chrome.storage.local.set({ reloaded: { version, at: Date.now() } });
+    chrome.runtime.reload();
+  } catch { greeted = 0; }
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   greet();
+  if (m.type === 'found') {
+    if (sender.tab) remember(sender.tab.id, { url: m.url, kind: 'HLS stream', master: m.master,
+      referer: sent.get(m.url)?.referer || (sender.url ? new URL(sender.url).origin + '/' : ''),
+      origin: sent.get(m.url)?.origin || '' });
+    return;
+  }
   if (m.type === 'download') downloadVideo(m, sender.tab?.id ?? m.tabId, sender.frameId, sender.tab?.url).then(reply);
   else if (m.type === 'status') status(m.id).then(reply);
   else if (m.type === 'streams') streams(m.tabId ?? sender.tab.id).then(reply);
