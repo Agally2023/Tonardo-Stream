@@ -70,6 +70,31 @@ def download(body):
     return job
 
 
+def check_sizes(base, site):
+    """The size shown before downloading is right, and time left follows the real speed."""
+    try:
+        import sizing
+        from yt_dlp import YoutubeDL
+    except ImportError:
+        return
+    pieces = sum(p.stat().st_size for p in site.glob("index*.ts"))
+    with YoutubeDL({"quiet": True}) as ydl:
+        stream = {"protocol": "m3u8_native", "url": base + "/index.m3u8", "http_headers": {}}
+        assert sizing.measure(ydl, [stream], None) == ([pieces], True)
+        file = {"protocol": "http", "url": base + "/slow.bin", "http_headers": {}}
+        (site / "slow.bin").write_bytes(b"x" * 12345)
+        assert sizing.measure(ydl, [file], None) == ([12345], True)
+        # A two hour film in 1200 pieces is measured from a sample, so it says "about".
+        (site / "long.m3u8").write_text("#EXTM3U\n" + "#EXTINF:6,\nindex0.ts\n" * 1200
+                                        + "#EXT-X-ENDLIST\n")
+        stream["url"] = base + "/long.m3u8"
+        each = (site / "index0.ts").stat().st_size
+        assert sizing.measure(ydl, [stream], None) == ([each * 1200], False)
+    speed = sizing.Speed()
+    speed.update(0, 9_000_000_000, now=0)
+    assert speed.update(50_000_000, 9_000_000_000, now=10) == (5_000_000, 1790)
+
+
 def check_versions_and_sync():
     """Every version number must match, or updates are missed."""
     sys.path.insert(0, str(ROOT))
@@ -117,8 +142,9 @@ def main():
                     time.sleep(1)
             download({"url": base + "/sample.mp4", "quality": "best"})
             download({"url": base + "/sample.mp4", "quality": "audio"})
-            download({"url": base + "/index.m3u8", "quality": "best",
-                      "title": 'My: "stream" 100%', "referer": base + "/"})
+            job = download({"url": base + "/index.m3u8", "quality": "best",
+                            "title": 'My: "stream" 100%', "referer": base + "/"})
+            check_sizes(base, site)
             job = download({"url": base + "/split.mpd", "quality": "best", "title": "merged"})
             assert job["convert"] == 100 and job["download"] == 100, job
             download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",
@@ -148,7 +174,22 @@ def main():
                 if job["done"]:
                     break
                 time.sleep(0.5)
-            assert job["message"] == "Cancelled", job
+            assert job["message"] == "Stopped" and job["exact"], job
+            # Stop keeps what arrived, and Resume carries on from there.
+            arrived, size = job["done_bytes"], job["total_bytes"]
+            assert size == 40_000_000 and arrived > 0, job
+            get("/control", {"id": slow, "action": "resume"})
+            for _ in range(90):
+                job = json.loads(get("/status/" + slow))
+                if job["done"]:
+                    break
+                time.sleep(1)
+            assert job["state"] == "Complete" and job["total_bytes"] == size, job
+            assert any(d["id"] == slow for d in json.loads(get("/downloads.json"))["downloads"])
+            saved = json.loads((home / ".tornado_stream_downloads.json").read_text())
+            assert saved[slow]["state"] == "Complete" and "_cookies" not in saved[slow]
+            get("/control", {"id": slow, "action": "delete"})
+            assert b"Add URL" in get("/") and b"Resume capability" in get("/dialog/x")
             about = json.loads(get("/about"))
             assert about["ffmpeg"] and about["aria2"], "a bundled tool is missing"
             files = sorted(p.name for p in (home / "Downloads" / "TornadoStream").iterdir())

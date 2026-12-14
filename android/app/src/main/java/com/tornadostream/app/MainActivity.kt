@@ -66,8 +66,17 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             views.forEach { addView(it) }
         }
-        val downloadPage = column(link, quality, button,
-            label("1. Download"), downloadBar, label("2. Convert"), convertBar, status)
+        val browse = Button(this).apply {
+            text = "Browse to a video (hover button)"
+            setOnClickListener {
+                val intent = Intent(this@MainActivity, BrowserActivity::class.java)
+                firstLink(link.text.toString())?.let { intent.putExtra("url", it) }
+                startActivity(intent)
+            }
+        }
+        val details = TextView(this)
+        val downloadPage = column(browse, link, quality, button,
+            label("1. Download"), downloadBar, label("2. Convert"), convertBar, status, details)
         val updatePage = updatePage().apply { visibility = View.GONE }
         fun tab(name: String, page: View) = Button(this).apply {
             text = name
@@ -84,19 +93,28 @@ class MainActivity : Activity() {
         val root = column(tabs, downloadPage, updatePage).apply { setPadding(pad, pad, pad, pad) }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(root) })
 
-        Status.listener = {
-            runOnUiThread {
-                status.text = Status.message
-                downloadBar.progress = Status.download
-                convertBar.progress = Status.convert
-            }
+        show = {
+            status.text = Status.message
+            details.text = Status.details
+            downloadBar.progress = Status.download
+            convertBar.progress = Status.convert
         }
-        Status.listener?.invoke()
 
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         if (savedInstanceState == null) useShared(intent)
+    }
+
+    private var show: () -> Unit = {}
+    private var listener: (() -> Unit)? = null
+
+    // Set here, not in onCreate: the browser screen uses the same listener while it is open.
+    override fun onResume() {
+        super.onResume()
+        listener = { runOnUiThread(show) }
+        Status.listener = listener
+        show()
     }
 
     private fun updatePage(): LinearLayout {
@@ -154,7 +172,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        Status.listener = null
+        if (Status.listener === listener) Status.listener = null
         super.onDestroy()
     }
 

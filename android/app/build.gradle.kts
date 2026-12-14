@@ -10,8 +10,8 @@ android {
         applicationId = "com.tornadostream.app"
         minSdk = 29 // Android 10: saving to Downloads needs no storage permission
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.7"
+        versionCode = 9
+        versionName = "2.8"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // The emulator that tests the app in GitHub needs its own build of the tools.
         if (project.hasProperty("emulator")) ndk { abiFilters += "x86_64" }
@@ -27,9 +27,11 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     val downloader = "0.18.1"
+    implementation("androidx.webkit:webkit:1.11.0")
     implementation("io.github.junkfood02.youtubedl-android:library:$downloader")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$downloader")
     implementation("io.github.junkfood02.youtubedl-android:aria2c:$downloader")

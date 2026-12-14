@@ -47,6 +47,9 @@ except ImportError:
 import cloud
 import convert
 import dialog
+import library
+import sizing
+import window
 import updater
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
@@ -59,6 +62,7 @@ os.environ["PATH"] = str(APP_DIR / "bin") + os.pathsep + os.environ.get("PATH", 
 FFMPEG = shutil.which("ffmpeg") is not None
 ARIA2 = shutil.which("aria2c") is not None
 JOBS = {}
+DIALOGS = {}
 UPDATE = {"message": ""}
 WINDOW = None
 QUITTING = False
@@ -70,115 +74,6 @@ try:
     IMPERSONATE = True
 except ImportError:
     IMPERSONATE = False
-
-PAGE = """<!doctype html><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="/icon.ico">
-<title>Tornado Stream</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:560px;margin:auto;padding:16px;background:#111;color:#eee}
-input,select,button{width:100%;box-sizing:border-box;font-size:16px;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee}
-button{background:#2563eb;border:0;font-weight:600}
-.job{background:#1c1c1c;border-radius:8px;padding:10px;margin-top:10px;overflow-wrap:anywhere}
-progress{width:100%;accent-color:#22c55e}
-nav{display:flex;gap:6px}nav button{background:#1c1c1c}nav button.on{background:#16a34a}
-.stage{display:flex;gap:8px;align-items:center;font-size:13px}.stage span{width:90px}
-</style>
-<h2>Tornado Stream</h2>
-<nav><button id="t1" class="on" onclick="tab(1)">Download</button><button id="t2" onclick="tab(2)">Update</button></nav>
-<section id="p2" hidden>
-<p id="version">Version</p>
-<button onclick="check()">Check for updates</button>
-<button id="install" hidden onclick="install()">Download and install</button>
-<p id="upd"></p>
-<button onclick="post('/quit')">Exit Tornado Stream</button>
-</section>
-<section id="p1">
-<div class="job"><b id="ext">Browser button: checking...</b>
-<div id="setup" hidden><p>The floating button comes from the browser extension, which you add once:</p>
-<ol><li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>).</li>
-<li>Turn on <b>Developer mode</b>.</li><li>Click <b>Load unpacked</b> and choose this folder:<br><code id="folder"></code></li>
-<li>Reload your video pages.</li></ol>
-<button onclick="post('/folder')">Open the extension folder</button></div></div>
-<input id="url" type="url" placeholder="Paste a video link">
-<select id="q">
-<option value="best">Best quality</option><option value="1080">Up to 1080p</option>
-<option value="720">Up to 720p</option><option value="480">Up to 480p</option>
-<option value="audio">Audio only</option></select>
-<button onclick="go()">Download</button>
-<div id="account" hidden>
-<p id="who"></p>
-<div id="login">
-<input id="email" type="email" placeholder="Email" autocomplete="username">
-<input id="password" type="password" placeholder="Password" autocomplete="current-password">
-<button onclick="auth('/login')">Sign in</button><button onclick="auth('/signup')">Create account</button>
-</div>
-<button id="logout" onclick="auth('/logout')">Sign out</button>
-<div id="history"></div></div>
-<div id="list"></div>
-</section>
-<script>
-const $=id=>document.getElementById(id);
-const post=(path,body={})=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
-function tab(n){for(const i of[1,2]){$('p'+i).hidden=i!==n;$('t'+i).className=i===n?'on':''}}
-async function check(){
-  $('upd').textContent='Checking...';
-  const u=await (await fetch('/update')).json();
-  if(u.error){$('upd').textContent=u.error;return}
-  $('version').textContent='Version '+u.current;
-  $('upd').textContent=u.newer?'Version '+u.latest+' is available.':'You have the latest version.';
-  $('install').hidden=!(u.newer&&u.install);
-  if(u.newer&&!u.install)$('upd').textContent+=' Get it from '+u.page;
-}
-async function install(){
-  $('install').hidden=true; await post('/update');
-  const t=setInterval(async()=>{const s=await (await fetch('/progress')).json();
-    $('upd').textContent=s.message; if(s.message.startsWith('Failed'))clearInterval(t)},1000);
-}
-async function me(){
-  const m=await (await fetch('/me')).json(); if(!m.enabled)return;
-  $('account').hidden=false; $('login').hidden=!!m.email; $('logout').hidden=!m.email;
-  $('who').textContent=m.email?'Signed in as '+m.email:'Sign in to download';
-  $('history').replaceChildren(...m.history.map(h=>{
-    const d=document.createElement('div'); d.className='job'; d.textContent=h.title; return d}));
-}
-async function auth(path){
-  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({email:document.getElementById('email').value,
-      password:document.getElementById('password').value})});
-  const d=await r.json(); document.getElementById('password').value='';
-  if(d.error||d.message)alert(d.error||d.message);
-  me();
-}
-me();
-async function extension(){
-  const a=await (await fetch('/about')).json();
-  $('ext').textContent=a.extension?'Browser button: connected':'Browser button: not connected yet';
-  $('setup').hidden=a.extension; $('folder').textContent=a.folder;
-}
-extension(); setInterval(extension,3000); check();
-async function go(){
-  const url=document.getElementById('url').value.trim(); if(!url)return;
-  const r=await fetch('/download',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({url,quality:document.getElementById('q').value})});
-  const d=await r.json(); if(d.error){alert(d.error);return}
-  const el=document.createElement('div'); el.className='job';
-  const name=document.createElement('div'), st=document.createElement('small');
-  name.textContent=url; el.append(name);
-  const [down,conv]=['1. Download','2. Convert'].map(label=>{
-    const row=document.createElement('div'), text=document.createElement('span'), bar=document.createElement('progress');
-    row.className='stage'; text.textContent=label; bar.max=100; bar.value=0; row.append(text,bar); el.append(row); return bar});
-  el.append(st);
-  document.getElementById('list').prepend(el);
-  document.getElementById('url').value='';
-  const t=setInterval(async()=>{
-    const j=await (await fetch('/status/'+d.id)).json();
-    name.textContent=j.title||url; down.value=j.download; conv.value=j.convert; st.textContent=j.message;
-    if(j.done){clearInterval(t);me()}
-  },1000);
-}
-</script>"""
-
 
 def clean_title(title):
     """Make a page title safe to use as a file name."""
@@ -206,6 +101,9 @@ def options(headers, cookies, turbo):
         "noprogress": True,
         "concurrent_fragment_downloads": 8,
         "fixup": "never",  # stage 2 repairs and converts
+        "socket_timeout": 30,
+        "retries": 20,
+        "fragment_retries": 20,
     }
     if cookies:
         opts["cookiefile"] = str(cookies)
@@ -236,44 +134,69 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
         select["format_sort"] = [f"res:{quality}"]
     with yt_dlp.YoutubeDL(select) as ydl:
         info = ydl.extract_info(url, download=False)
-    if "entries" in info:
-        info = next(iter(info["entries"]), None)
-        if not info:
-            raise RuntimeError("No video was found on this page.")
-    if info.get("is_live"):
-        # Recording a broadcast would run until it ends, with no progress to show.
-        raise LiveVideo("This is a live broadcast. Download it after it has ended.")
-    chosen = info.get("requested_formats") or [info]
+        if "entries" in info:
+            info = next(iter(info["entries"]), None)
+            if not info:
+                raise RuntimeError("No video was found on this page.")
+        if info.get("is_live"):
+            # Recording a broadcast would run until it ends, with no progress to show.
+            raise LiveVideo("This is a live broadcast. Download it after it has ended.")
+        chosen = info.get("requested_formats") or [info]
+        job["title"] = title or info.get("title") or url
+        job["message"] = "Measuring the file size..."
+        sizes, exact = sizing.measure(ydl, chosen, info.get("duration"))
     ids = [f["format_id"] for f in chosen]
-    job["title"] = title or info.get("title") or url
+    job.update(total_bytes=sum(sizes), exact=exact)
+    check_space(sum(sizes), len(ids))
     # A bare stream is usually called "master" or "index", so prefer the page title.
     name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title else
             clean_title(f"{info.get('title') or 'video'}") + f" [{clean_title(str(info.get('id')))[:20]}]")
-    part = {"n": 0}
+    part = {"n": 0, "before": 0}
+    speed = sizing.Speed()
 
-    def show(got, total):
-        done = (part["n"] + min(1, got / total)) * 100 / len(ids)
-        job.update(done_bytes=got, total_bytes=int(total), download=min(99, done))
+    def show(got, of_part, cells=""):
+        """got and of_part describe the video or audio file now arriving."""
+        if not job["exact"]:
+            sizes[part["n"]] = int(of_part)
+        done = part["before"] + got
+        total = max(done, part["before"] + of_part + sum(sizes[part["n"] + 1:]))
+        rate, left = speed.update(done, total)
+        job.update(done_bytes=int(done), total_bytes=int(total), speed=rate, left=left, parts=cells,
+                   download=min(99, done * 100 / total) if total else 0)
         job["message"] = f"Downloading {job['download']:.0f}%"
 
     def watch_aria2(stop):
         while not stop.wait(0.7):
             for control in work.glob("*.aria2"):
                 found = dialog.aria2_progress(control)
-                if found:
-                    show(*found)
+                if found and part["n"] < len(ids):
+                    show(found[0], found[1], found[2])
 
     def progress(d):
         if job["_cancel"]:
             raise Cancelled()
-        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if part["n"] >= len(ids):
+            return
+        got = d.get("downloaded_bytes") or d.get("total_bytes") or 0
+        expected = sizes[part["n"]]
         if d["status"] == "finished":
+            got = d.get("total_bytes") or got
+            part["before"] += got
+            sizes[part["n"]] = got
             part["n"] += 1
-            if d.get("total_bytes"):
-                job.update(done_bytes=d["total_bytes"], total_bytes=d["total_bytes"])
-            job["download"] = part["n"] * 100 / len(ids)
-        elif total:
-            show(d.get("downloaded_bytes", 0), total)
+            job.update(done_bytes=part["before"], total_bytes=part["before"] + sum(sizes[part["n"]:]))
+            return
+        fraction = d["fragment_index"] / d["fragment_count"] if d.get("fragment_count") else None
+        if d.get("total_bytes"):
+            of_part = d["total_bytes"]
+        elif fraction is not None and expected:
+            # Start from the measurement and lean on what has really arrived as it grows.
+            measured = got / fraction if fraction else expected
+            of_part = max(got, expected * (1 - fraction) + measured * fraction)
+        else:
+            of_part = max(got, expected or d.get("total_bytes_estimate") or 0)
+        if of_part:
+            show(got, of_part)
 
     get = dict(options(headers, cookies, turbo), format=",".join(ids),
                outtmpl=str(work / "part.%(format_id)s.%(ext)s"), progress_hooks=[progress])
@@ -289,6 +212,20 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
     if not parts:
         raise RuntimeError("Nothing was downloaded.")
     return parts, f"{name} {quality}"
+
+
+class NoSpace(Exception):
+    pass
+
+
+def check_space(size, parts):
+    """A film can be many gigabytes, so say at the start if it will not fit."""
+    free = shutil.disk_usage(OUT).free
+    # Converting writes a second copy before the downloaded one is removed.
+    needed = size * 2
+    if size and free < needed:
+        raise NoSpace(f"Not enough free disk space. This needs about {sizing.readable(needed)} "
+                      f"and there is {sizing.readable(free)}.")
 
 
 def explain(error):
@@ -317,10 +254,28 @@ def cookie_file(cookies, path):
     return path
 
 
-def new_job(url, title, streams):
-    return {"title": title, "page": url, "streams": streams, "version": updater.VERSION, "log": [],
-            "download": 0, "convert": 0, "done_bytes": 0, "total_bytes": 0, "message": "Starting...",
-            "done": False, "_cancel": False, "_procs": []}
+def new_job(url, quality, headers, title, fallbacks, cookies):
+    return {"title": title, "page": url, "quality": quality, "streams": len(fallbacks),
+            "version": updater.VERSION, "log": [], "download": 0, "convert": 0, "done_bytes": 0,
+            "total_bytes": 0, "exact": False, "speed": 0, "left": None, "parts": "", "file": "",
+            "message": "Starting...", "state": "Downloading", "done": False,
+            "added": time.time(), "tried": time.time(), "_headers": headers, "_fallbacks": fallbacks,
+            "_cookies": cookies, "_attempt": 0, "_cancel": False, "_procs": [], "_running": False}
+
+
+def work_folder(job_id):
+    return OUT / ".working" / job_id
+
+
+def start(job_id):
+    """Start or resume a download."""
+    job = JOBS[job_id]
+    if job["_running"]:
+        return
+    job.update(done=False, state="Downloading", message="Starting...", _cancel=False, _procs=[],
+               _running=True, log=[], tried=time.time(), speed=0, left=None, convert=0)
+    library.save(JOBS)
+    threading.Thread(target=run, args=(job_id,), daemon=True).start()
 
 
 def cancel(job):
@@ -328,6 +283,29 @@ def cancel(job):
     for process in job["_procs"]:
         if process.poll() is None:
             process.kill()
+
+
+def control(job_id, action):
+    job = JOBS.get(job_id)
+    if action == "stopall":
+        for other in JOBS.values():
+            if not other["done"]:
+                cancel(other)
+    elif action == "clear":
+        for key in [k for k, j in JOBS.items() if j["state"] == "Complete" and not j["_running"]]:
+            del JOBS[key]
+    elif action == "folder" and os.name == "nt":
+        os.startfile(OUT)
+    elif job and action == "stop":
+        cancel(job)
+    elif job and action == "resume" and job["done"] and job["state"] != "Complete":
+        start(job_id)
+    elif job and action == "delete":
+        cancel(job)
+        del JOBS[job_id]
+        if not job["_running"]:
+            library.discard(work_folder(job_id))
+    library.save(JOBS)
 
 
 def note(job, source, way, error):
@@ -338,35 +316,53 @@ def note(job, source, way, error):
     job["log"].append(re.sub(r"\?[^\s'\"]+", "?...", line))
 
 
-def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
+def run(job_id):
+    job = JOBS[job_id]
     CURRENT.job = job
-    OUT.mkdir(parents=True, exist_ok=True)
+    root = work_folder(job_id)
     error = ""
-    with tempfile.TemporaryDirectory(dir=OUT, prefix=".working-", ignore_cleanup_errors=True) as tmp:
-        jar = cookie_file(cookies, Path(tmp) / "cookies.txt") if cookies else None
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        url, quality, headers, title = job["page"], job["quality"], job["_headers"], job["title"]
+        jar = cookie_file(job["_cookies"], root / "cookies.txt") if job["_cookies"] else None
         # The page first, then the video streams the browser saw on it.
         sources = [(url, headers)] + [(f["url"], {**headers, **extras(f)[0],
                                                   "Referer": f.get("referer") or url})
-                                      for f in fallbacks]
+                                      for f in job["_fallbacks"]]
         # Some sites refuse multiple connections, so each is also tried without turbo.
         # Last, look like Chrome to sites that turn other programs away.
         ways = ([True, False] if ARIA2 else [False]) + ([None] if IMPERSONATE else [])
         attempts = [(u, h, t) for u, h in sources for t in ways]
-        for n, (source, head, turbo) in enumerate(attempts):
+        # A resumed download goes straight back to the way that was working.
+        first = job["_attempt"] if job["_attempt"] < len(attempts) else 0
+        for n in [first] + [i for i in range(len(attempts)) if i != first]:
+            source, head, turbo = attempts[n]
             if job["_cancel"]:
                 break
-            work = Path(tmp) / str(n)
-            work.mkdir()
-            job.update(download=0, done_bytes=0, total_bytes=0, message="Finding the video...")
+            work = root / str(n)
+            work.mkdir(exist_ok=True)
+            job.update(_attempt=n, message="Finding the video...")
             try:
-                parts, name = fetch(source, quality, job, head, title, jar, work, turbo)
+                parts, name = fetch(source, quality, job, head, job["title"] if title else "",
+                                    jar, work, turbo)
+            except NoSpace as e:
+                error = str(e)
+                break
             except LiveVideo as e:
                 error = str(e)
                 note(job, source, turbo, e)
                 continue
             except Exception as e:
+                if job["_cancel"]:
+                    break
                 note(job, source, turbo, e)
                 error = error or explain(e)  # the page's own error is the clearest
+                # Keep a good start for Resume rather than downloading it all again another way.
+                if library.bytes_in(work) > 20_000_000:
+                    error = explain(e)
+                    break
+                library.discard(work)
+                job.update(done_bytes=0, total_bytes=0, download=0)
                 continue
             try:
                 convert_stage(parts, name, quality, job, url)
@@ -376,23 +372,37 @@ def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
                 break
             if job["_cancel"]:
                 break
-            return job.update(done=True)
-    job.update(message="Cancelled" if job["_cancel"] else f"Failed: {error}", done=True)
+            job.update(state="Complete", done=True)
+            library.discard(root)
+            return
+        if job["_cancel"]:
+            job.update(message="Stopped", state="Stopped", done=True)
+        else:
+            job.update(message=f"Failed: {error}", state="Failed", done=True)
+    except Exception as e:
+        job.update(message=f"Failed: {explain(e)}", state="Failed", done=True)
+    finally:
+        (root / "cookies.txt").unlink(missing_ok=True)
+        job.update(speed=0, left=None, _running=False)
+        if job_id not in JOBS:  # deleted while it was running
+            library.discard(root)
+        library.save(JOBS)
 
 
 def convert_stage(parts, name, quality, job, url):
-    job.update(download=100, message="Converting...")
+    job.update(download=100, message="Converting...", state="Converting", speed=0, left=None)
 
     def progress(percent):
         job.update(convert=percent, message=f"Converting {percent:.0f}%")
 
     if FFMPEG:
-        _, note = convert.finish(parts, name, quality, OUT, progress)
+        files, note = convert.finish(parts, name, quality, OUT, progress)
     else:
-        for p in parts:
-            convert.keep(p, OUT, name)
+        files = [convert.keep(p, OUT, name) for p in parts]
         note = " (ffmpeg is missing, so nothing was converted)"
-    job.update(convert=100, message=f"Saved in {OUT}{note}")
+    size = files[0].stat().st_size
+    job.update(convert=100, message=f"Saved in {OUT}{note}", file=str(files[0]),
+               done_bytes=size, total_bytes=size, exact=True)
     if cloud.ENABLED:
         try:
             cloud.add(url, job["title"], quality)
@@ -426,12 +436,23 @@ def open_folder():
         os.startfile(APP_DIR / "extension")
 
 
+def close_window(window):
+    try:
+        window.destroy()
+    except Exception:  # already closed by the user
+        pass
+
+
 def open_dialog(job_id):
-    """Like IDM, show each download from the browser in its own small window."""
+    """Like IDM, show each download in its own small window."""
     address = f"http://{HOST}:{PORT}/dialog/{job_id}"
     if WINDOW:
         import webview
-        webview.create_window("Tornado Stream download", address, width=480, height=470, on_top=True)
+        old = DIALOGS.pop(job_id, None)
+        if old:
+            close_window(old)
+        DIALOGS[job_id] = webview.create_window("Tornado Stream download", address,
+                                                width=540, height=430, on_top=True)
     elif not os.environ.get("NO_BROWSER"):
         webbrowser.open(address)
 
@@ -464,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local():
             return self.send({"error": "Forbidden"}, 403)
         if self.path == "/":
-            return self.send(PAGE, kind="text/html")
+            return self.send(window.PAGE, kind="text/html")
         if self.path == "/icon.ico":
             icon = APP_DIR / ("icon.ico" if getattr(sys, "frozen", False) else "windows/icon.ico")
             data = icon.read_bytes() if icon.exists() else b""
@@ -499,10 +520,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"enabled": cloud.ENABLED, "email": email, "history": rows})
         if self.path.startswith("/dialog/"):
             return self.send(dialog.PAGE, kind="text/html")
-        job = JOBS.get(self.path.removeprefix("/status/"))
+        if self.path == "/downloads.json":
+            newest = sorted(JOBS.items(), key=lambda item: -item[1]["added"])
+            return self.send({"downloads": [library.public(k, j) for k, j in newest]})
+        job_id = self.path.removeprefix("/status/")
+        job = JOBS.get(job_id)
         if not job:
             return self.send({"error": "Not found"}, 404)
-        self.send({k: v for k, v in job.items() if not k.startswith("_")})
+        self.send(library.public(job_id, job))
 
     def account(self):
         try:
@@ -524,13 +549,20 @@ class Handler(BaseHTTPRequestHandler):
         # Requiring JSON stops other websites from silently submitting links.
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "Forbidden"}, 403)
-        if self.path == "/downloads" or self.path.startswith("/cancel/"):
-            self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            job = JOBS.get(self.path.removeprefix("/cancel/"))
-            if job:
-                cancel(job)
-            elif self.path == "/downloads" and os.name == "nt":
-                os.startfile(OUT)
+        if self.path in ("/control", "/open-dialog", "/close") or self.path.startswith("/cancel/"):
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
+                job_id = str(data.get("id", ""))
+            except (ValueError, AttributeError):
+                return self.send({"error": "Bad request"}, 400)
+            if self.path.startswith("/cancel/"):
+                control(self.path.removeprefix("/cancel/"), "stop")
+            elif self.path == "/control":
+                control(job_id, data.get("action"))
+            elif self.path == "/open-dialog" and job_id in JOBS:
+                open_dialog(job_id)
+            elif self.path == "/close" and job_id in DIALOGS:
+                threading.Timer(0.2, close_window, [DIALOGS.pop(job_id)]).start()
             return self.send({})
         if self.path in ("/show", "/quit", "/update", "/folder"):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -554,10 +586,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Enter a valid http or https link."}, 400)
         job_id = uuid.uuid4().hex
         headers, title = extras(data)
-        JOBS[job_id] = new_job(url, title, len(fallbacks))
-        threading.Thread(target=run, daemon=True,
-                         args=(url, quality, JOBS[job_id], headers, title, fallbacks, cookies)).start()
-        if "fallbacks" in data:  # sent by the browser extension, not by the app's own page
+        JOBS[job_id] = new_job(url, quality, headers, title, fallbacks, cookies)
+        start(job_id)
+        if "fallbacks" in data:  # sent by the browser extension, not by the app's own window
             open_dialog(job_id)
         self.send({"id": job_id})
 
@@ -569,6 +600,7 @@ def main():
         sys.stdout = sys.stderr = open(Path(tempfile.gettempdir()) / "TornadoStream.log", "a",
                                        encoding="utf-8", buffering=1)
     OUT.mkdir(parents=True, exist_ok=True)
+    JOBS.update(library.load())
     if getattr(sys, "frozen", False):
         threading.Thread(target=updater.sync_extension, args=(APP_DIR / "extension",), daemon=True).start()
     address = f"http://{HOST}:{PORT}"
@@ -598,7 +630,7 @@ def main():
     if webview:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            WINDOW = webview.create_window("Tornado Stream", address, width=520, height=720,
+            WINDOW = webview.create_window("Tornado Stream", address, width=1000, height=640,
                                            hidden=background)
 
             def closing():

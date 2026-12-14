@@ -136,7 +136,7 @@
       let job;
       try { job = await chrome.runtime.sendMessage({ type: 'status', id }); }
       catch { job = { error: 'Reload this page and try again' }; }
-      say(job.error || (job.done && !job.message.startsWith('Failed') ? '✔ Saved' : job.message));
+      say(job.error || (job.done && job.state === 'Complete' ? '✔ Saved' : job.message));
       if (!job.done && !job.error) return;
       clearInterval(timer);
       finish(note.textContent);
