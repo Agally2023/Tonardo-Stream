@@ -10,6 +10,7 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /** A link, and what the in-app browser knows about it that the site may ask for. */
@@ -107,10 +108,10 @@ class Engine(private val context: Context) {
             get.addOption("--downloader-args", "aria2c:-x8 -s8 -k1M --file-allocation=none")
         }
         var part = -1
-        @Volatile var running = true
+        val running = AtomicBoolean(true)
         val watcher = thread {
             val speed = Speed()
-            while (running) {
+            while (running.get()) {
                 val got = onDisk(folder)
                 val whole = if (total > 0) maxOf(total, got) else 0
                 val (rate, left) = speed.update(got, whole, SystemClock.elapsedRealtime())
@@ -127,7 +128,7 @@ class Engine(private val context: Context) {
                 }
             }
         } finally {
-            running = false
+            running.set(false)
             watcher.interrupt()
             watcher.join()
         }
