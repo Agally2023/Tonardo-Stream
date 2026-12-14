@@ -37,6 +37,15 @@ jobs:
       - name: Test the .exe
         shell: bash
         run: PATH="$PATH:$PWD/bin" python tests/smoke.py "$PWD/dist/TornadoStream/TornadoStream.exe"
+      - name: Test the download window
+        shell: bash
+        run: python -m pip install pillow && python tests/dialog_test.py "$PWD/dist/TornadoStream/TornadoStream.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dialog-screenshot
+          path: dialog.png
+          if-no-files-found: ignore
       - name: Build the installer
         shell: pwsh
         run: |
@@ -132,6 +141,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: "{windows,android}"
           merge-multiple: true
       - run: gh release upload "$TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"
         env:
@@ -151,6 +161,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: "{windows,android}"
           merge-multiple: true
       - name: Publish the release
         env:

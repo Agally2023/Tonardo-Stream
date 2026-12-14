@@ -23,6 +23,29 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        if self.path != "/slow.mp4":
+            return super().do_GET()
+        # A large "movie" served slowly, with ranges so that aria2 can split it.
+        total, start, end = 40_000_000, 0, 40_000_000 - 1
+        wanted = self.headers.get("Range", "")
+        if wanted.startswith("bytes="):
+            first, _, last = wanted[6:].partition("-")
+            start, end = int(first), int(last) if last else end
+        self.send_response(206 if wanted else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if wanted:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+        self.end_headers()
+        try:
+            for sent in range(start, end + 1, 65536):
+                self.wfile.write(b"0" * min(65536, end + 1 - sent))
+                time.sleep(0.05)
+        except OSError:
+            pass  # the download was cancelled
+
 
 def get(path, body=None):
     data = None if body is None else json.dumps(body).encode()
@@ -108,6 +131,24 @@ def main():
             assert "live broadcast" in message, message
             message = result({"url": base + "/missing", "quality": "best"})["message"]
             assert "refused" in message, message
+            # The download window, a readable report, and Cancel.
+            assert b"Copy report" in get("/dialog/x")
+            job = result({"url": base + "/missing?token=secret", "quality": "best"})
+            assert job["log"] and "secret" not in "".join(job["log"]), job["log"]
+            slow = json.loads(get("/download", {"url": base + "/slow.mp4", "quality": "best"}))["id"]
+            for _ in range(60):
+                job = json.loads(get("/status/" + slow))
+                if job["done_bytes"]:
+                    break
+                time.sleep(0.5)
+            assert 0 < job["done_bytes"] < job["total_bytes"] == 40_000_000, job
+            get("/cancel/" + slow, {})
+            for _ in range(30):
+                job = json.loads(get("/status/" + slow))
+                if job["done"]:
+                    break
+                time.sleep(0.5)
+            assert job["message"] == "Cancelled", job
             about = json.loads(get("/about"))
             assert about["ffmpeg"] and about["aria2"], "a bundled tool is missing"
             files = sorted(p.name for p in (home / "Downloads" / "TornadoStream").iterdir())
