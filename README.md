@@ -58,6 +58,9 @@ Raise it, and the matching numbers in the extension, installer and Android app (
 - Click the extension icon to choose the quality, or to download a video stream it detected
   on the page (MP4, HLS, DASH). Play the video first. The number on the icon counts them.
 
+Each download from the browser opens its own window with size, speed, time left, **Cancel** and
+**Open folder**. If it fails, **Copy report** gives the details to send when asking for help.
+
 Files are saved to `Downloads/TornadoStream`.
 
 ## Limits

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -22,6 +23,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+# Each download remembers the programs it starts, so that Cancel can stop them.
+CURRENT = threading.local()
+
+
+class TrackedPopen(subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        if os.name == "nt":  # no console windows flashing up
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        super().__init__(*args, **kwargs)
+        job = getattr(CURRENT, "job", None)
+        if job is not None:
+            job["_procs"].append(self)
+
+
+subprocess.Popen = TrackedPopen  # must happen before yt-dlp is imported
+
 try:
     import yt_dlp
 except ImportError:
@@ -29,6 +46,7 @@ except ImportError:
 
 import cloud
 import convert
+import dialog
 import updater
 
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", 8765))
@@ -196,11 +214,17 @@ def options(headers, cookies, turbo):
     if turbo:
         # aria2 splits ordinary files across connections, as IDM does.
         opts["external_downloader"] = {"http": "aria2c"}
-        opts["external_downloader_args"] = {"aria2c": ["-x8", "-s8", "-k1M"]}
+        # The control file, saved every second, is how progress is measured.
+        opts["external_downloader_args"] = {"aria2c": ["-x8", "-s8", "-k1M", "--auto-save-interval=1",
+                                                       "--file-allocation=none"]}
     return opts
 
 
 class LiveVideo(Exception):
+    pass
+
+
+class Cancelled(Exception):
     pass
 
 
@@ -227,20 +251,39 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
             clean_title(f"{info.get('title') or 'video'}") + f" [{clean_title(str(info.get('id')))[:20]}]")
     part = {"n": 0}
 
+    def show(got, total):
+        done = (part["n"] + min(1, got / total)) * 100 / len(ids)
+        job.update(done_bytes=got, total_bytes=int(total), download=min(99, done))
+        job["message"] = f"Downloading {job['download']:.0f}%"
+
+    def watch_aria2(stop):
+        while not stop.wait(0.7):
+            for control in work.glob("*.aria2"):
+                found = dialog.aria2_progress(control)
+                if found:
+                    show(*found)
+
     def progress(d):
+        if job["_cancel"]:
+            raise Cancelled()
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if d["status"] == "finished":
             part["n"] += 1
+            if d.get("total_bytes"):
+                job.update(done_bytes=d["total_bytes"], total_bytes=d["total_bytes"])
             job["download"] = part["n"] * 100 / len(ids)
         elif total:
-            done = (part["n"] + d.get("downloaded_bytes", 0) / total) * 100 / len(ids)
-            job["download"] = min(99, done)
-            job["message"] = f"Downloading {job['download']:.0f}%"
+            show(d.get("downloaded_bytes", 0), total)
 
     get = dict(options(headers, cookies, turbo), format=",".join(ids),
                outtmpl=str(work / "part.%(format_id)s.%(ext)s"), progress_hooks=[progress])
-    with yt_dlp.YoutubeDL(get) as ydl:
-        ydl.extract_info(url, download=True)
+    stop = threading.Event()
+    threading.Thread(target=watch_aria2, args=(stop,), daemon=True).start()
+    try:
+        with yt_dlp.YoutubeDL(get) as ydl:
+            ydl.extract_info(url, download=True)
+    finally:
+        stop.set()
     parts = sorted(p for p in work.iterdir()
                    if p.name.startswith("part.") and p.suffix not in (".part", ".ytdl", ".aria2"))
     if not parts:
@@ -274,7 +317,29 @@ def cookie_file(cookies, path):
     return path
 
 
+def new_job(url, title, streams):
+    return {"title": title, "page": url, "streams": streams, "version": updater.VERSION, "log": [],
+            "download": 0, "convert": 0, "done_bytes": 0, "total_bytes": 0, "message": "Starting...",
+            "done": False, "_cancel": False, "_procs": []}
+
+
+def cancel(job):
+    job["_cancel"] = True
+    for process in job["_procs"]:
+        if process.poll() is None:
+            process.kill()
+
+
+def note(job, source, way, error):
+    """Keep what each attempt said, for the report. Link queries can hold private tokens."""
+    how = {True: "turbo", False: "normal", None: "as Chrome"}[way]
+    text = re.sub(r"\x1b\[[0-9;]*m", "", str(error))
+    line = f"{source} [{how}] {type(error).__name__}: {text[:300]}"
+    job["log"].append(re.sub(r"\?[^\s'\"]+", "?...", line))
+
+
 def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
+    CURRENT.job = job
     OUT.mkdir(parents=True, exist_ok=True)
     error = ""
     with tempfile.TemporaryDirectory(dir=OUT, prefix=".working-", ignore_cleanup_errors=True) as tmp:
@@ -288,24 +353,31 @@ def run(url, quality, job, headers, title, fallbacks=(), cookies=()):
         ways = ([True, False] if ARIA2 else [False]) + ([None] if IMPERSONATE else [])
         attempts = [(u, h, t) for u, h in sources for t in ways]
         for n, (source, head, turbo) in enumerate(attempts):
+            if job["_cancel"]:
+                break
             work = Path(tmp) / str(n)
             work.mkdir()
-            job.update(download=0, message="Finding the video...")
+            job.update(download=0, done_bytes=0, total_bytes=0, message="Finding the video...")
             try:
                 parts, name = fetch(source, quality, job, head, title, jar, work, turbo)
             except LiveVideo as e:
                 error = str(e)
+                note(job, source, turbo, e)
                 continue
             except Exception as e:
+                note(job, source, turbo, e)
                 error = error or explain(e)  # the page's own error is the clearest
                 continue
             try:
                 convert_stage(parts, name, quality, job, url)
             except Exception as e:
                 error = explain(e)
+                note(job, source, turbo, e)
+                break
+            if job["_cancel"]:
                 break
             return job.update(done=True)
-    job.update(message=f"Failed: {error}", done=True)
+    job.update(message="Cancelled" if job["_cancel"] else f"Failed: {error}", done=True)
 
 
 def convert_stage(parts, name, quality, job, url):
@@ -352,6 +424,16 @@ def quit_app():
 def open_folder():
     if os.name == "nt":
         os.startfile(APP_DIR / "extension")
+
+
+def open_dialog(job_id):
+    """Like IDM, show each download from the browser in its own small window."""
+    address = f"http://{HOST}:{PORT}/dialog/{job_id}"
+    if WINDOW:
+        import webview
+        webview.create_window("Tornado Stream download", address, width=480, height=470, on_top=True)
+    elif not os.environ.get("NO_BROWSER"):
+        webbrowser.open(address)
 
 
 def show_window():
@@ -415,8 +497,12 @@ class Handler(BaseHTTPRequestHandler):
                 except RuntimeError:
                     pass
             return self.send({"enabled": cloud.ENABLED, "email": email, "history": rows})
+        if self.path.startswith("/dialog/"):
+            return self.send(dialog.PAGE, kind="text/html")
         job = JOBS.get(self.path.removeprefix("/status/"))
-        self.send(job or {"error": "Not found"}, 200 if job else 404)
+        if not job:
+            return self.send({"error": "Not found"}, 404)
+        self.send({k: v for k, v in job.items() if not k.startswith("_")})
 
     def account(self):
         try:
@@ -438,6 +524,14 @@ class Handler(BaseHTTPRequestHandler):
         # Requiring JSON stops other websites from silently submitting links.
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "Forbidden"}, 403)
+        if self.path == "/downloads" or self.path.startswith("/cancel/"):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            job = JOBS.get(self.path.removeprefix("/cancel/"))
+            if job:
+                cancel(job)
+            elif self.path == "/downloads" and os.name == "nt":
+                os.startfile(OUT)
+            return self.send({})
         if self.path in ("/show", "/quit", "/update", "/folder"):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if self.path == "/update" and not updater.CAN_INSTALL:
@@ -459,9 +553,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self.send({"error": "Enter a valid http or https link."}, 400)
         job_id = uuid.uuid4().hex
-        JOBS[job_id] = {"title": "", "download": 0, "convert": 0, "message": "Starting...", "done": False}
+        headers, title = extras(data)
+        JOBS[job_id] = new_job(url, title, len(fallbacks))
         threading.Thread(target=run, daemon=True,
-                         args=(url, quality, JOBS[job_id], *extras(data), fallbacks, cookies)).start()
+                         args=(url, quality, JOBS[job_id], headers, title, fallbacks, cookies)).start()
+        if "fallbacks" in data:  # sent by the browser extension, not by the app's own page
+            open_dialog(job_id)
         self.send({"id": job_id})
 
 
