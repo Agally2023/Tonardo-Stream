@@ -1,7 +1,7 @@
 ; Builds TornadoStream-Setup.exe. Installs for the current user, no admin needed.
 [Setup]
 AppName=Tornado Stream
-AppVersion=2.5
+AppVersion=2.6
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\TornadoStream.exe
 CloseApplications=yes
@@ -29,3 +29,5 @@ Name: "{userstartup}\Tornado Stream"; IconFilename: "{app}\icon.ico"; Filename: 
 
 [Run]
 Filename: "{app}\TornadoStream.exe"; Description: "Start Tornado Stream"; Flags: postinstall nowait skipifsilent
+; After an update from the app, which installs silently, start it again.
+Filename: "{app}\TornadoStream.exe"; Parameters: "--background"; Flags: nowait; Check: WizardSilent
