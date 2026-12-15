@@ -64,6 +64,7 @@ class Engine(private val context: Context) {
         } finally {
             cookies?.delete()
         }
+        if (Status.stop) throw Exception("Stopped")
         onDownload(100)
         val result = convert(parts, name, quality, folder, onConvert)
         onConvert(100)
@@ -137,7 +138,8 @@ class Engine(private val context: Context) {
             }
         }
         try {
-            YoutubeDL.getInstance().execute(get, UUID.randomUUID().toString()) { percent, _, line ->
+            Status.process = UUID.randomUUID().toString()
+            YoutubeDL.getInstance().execute(get, Status.process) { percent, _, line ->
                 if (line.contains("Destination:")) part++
                 if (total == 0L && percent >= 0) {
                     onDownload(((maxOf(part, 0) * 100 + percent) / ids.size).toInt().coerceIn(0, 99))
