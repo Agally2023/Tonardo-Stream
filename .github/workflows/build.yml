@@ -90,6 +90,19 @@ jobs:
           path: out/*
 
   # Runs the Android download and conversion code on an emulator.
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check that the floating button can be dragged
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python tests/drag_test.py
+
   android-test:
     runs-on: ubuntu-latest
     steps:

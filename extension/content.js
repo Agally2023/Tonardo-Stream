@@ -12,8 +12,10 @@
   root.innerHTML = `<style>
     .wrap { font: 600 13px system-ui, sans-serif; display: flex; flex-direction: column; align-items: flex-end; gap: 4px }
     button { border: 0; cursor: pointer; font: inherit; color: #fff }
-    #hex { background: none; padding: 0; line-height: 0; filter: drop-shadow(0 2px 4px #000a) }
+    #hex { background: none; padding: 0; line-height: 0; filter: drop-shadow(0 2px 4px #000a);
+      cursor: grab; touch-action: none; user-select: none }
     #hex:hover { transform: scale(1.1) }
+    #hex.drag { cursor: grabbing; transform: scale(1.15) }
     #menu, #note { background: #111; color: #fff; border: 1px solid #16a34a; border-radius: 8px; box-shadow: 0 4px 14px #0009 }
     #menu { display: flex; flex-direction: column; min-width: 180px; overflow: hidden }
     #menu button { background: none; text-align: left; padding: 9px 14px }
@@ -22,7 +24,7 @@
     [hidden] { display: none !important }
   </style>
   <div class="wrap">
-    <button id="hex" title="Download with Tornado Stream">${TORNADO_ICON}</button>
+    <button id="hex" title="Download with Tornado Stream (drag to move)">${TORNADO_ICON}</button>
     <div id="note" hidden></div>
     <div id="menu" hidden></div>
   </div>`;
@@ -113,9 +115,70 @@
     const parent = full || document.documentElement;
     if (host.parentNode !== parent) parent.appendChild(host);
     host.style.display = 'block';
-    host.style.top = (r ? Math.max(r.top + 8, 8) : 8) + 'px';
-    host.style.right = (r ? Math.max(document.documentElement.clientWidth - r.right + 8, 8) : 8) + 'px';
+    if (!dragging) put(r || null);
   }
+
+  // Where the button sits, as a share of the video (or of the window when there is none), so it
+  // stays in the same spot when the video is resized. Remembered per website.
+  let pos = null; // { x: from the right edge, y: from the top }, both as fractions
+  const area = r => r || { top: 0, right: document.documentElement.clientWidth,
+    width: document.documentElement.clientWidth, height: innerHeight };
+  function put(r) {
+    const a = area(r), w = host.offsetWidth, h = host.offsetHeight, cw = document.documentElement.clientWidth;
+    let top = pos ? a.top + pos.y * a.height : Math.max(a.top + 8, 8);
+    let right = pos ? cw - a.right + pos.x * a.width : Math.max(cw - a.right + 8, 8);
+    // Keep the button, and its menu below it, inside the window.
+    top = Math.min(Math.max(top, 0), Math.max(innerHeight - h, 0));
+    right = Math.min(Math.max(right, 0), Math.max(cw - w, 0));
+    host.style.top = top + 'px';
+    host.style.right = right + 'px';
+  }
+
+  let dragging = false, justDragged = false;
+  const KEY = 'hexPos';
+  try {
+    chrome.storage.local.get(KEY, v => { pos = v?.[KEY]?.[location.hostname] || null; });
+  } catch { /* storage not available */ }
+  function remember() {
+    try {
+      chrome.storage.local.get(KEY, v => {
+        const all = { ...(v?.[KEY] || {}) };
+        if (pos) all[location.hostname] = pos; else delete all[location.hostname];
+        chrome.storage.local.set({ [KEY]: all });
+      });
+    } catch { /* the position just is not kept */ }
+  }
+
+  hex.addEventListener('pointerdown', e => {
+    if (!e.isTrusted || e.button > 0) return;
+    const box = host.getBoundingClientRect(), cw = document.documentElement.clientWidth;
+    const start = { x: e.clientX, y: e.clientY, top: box.top, right: cw - box.right };
+    let moved = false;
+    hex.setPointerCapture(e.pointerId);
+    const move = ev => {
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 5) return; // a click, not a drag
+      moved = dragging = true;
+      hex.classList.add('drag');
+      const r = video?.isConnected && visibleArea(video) ? video.getBoundingClientRect() : null, a = area(r);
+      const top = Math.min(Math.max(start.top + dy, 0), Math.max(innerHeight - host.offsetHeight, 0));
+      const right = Math.min(Math.max(start.right - dx, 0), Math.max(cw - host.offsetWidth, 0));
+      host.style.top = top + 'px';
+      host.style.right = right + 'px';
+      pos = { x: (right - (cw - a.right)) / a.width, y: (top - a.top) / a.height };
+    };
+    const up = () => {
+      hex.removeEventListener('pointermove', move);
+      hex.removeEventListener('pointerup', up);
+      hex.removeEventListener('pointercancel', up);
+      hex.classList.remove('drag');
+      if (moved) { justDragged = true; setTimeout(() => { justDragged = false; }, 50); remember(); }
+      dragging = false;
+    };
+    hex.addEventListener('pointermove', move);
+    hex.addEventListener('pointerup', up);
+    hex.addEventListener('pointercancel', up);
+  });
 
   setInterval(place, 500);
   for (const event of ['scroll', 'resize', 'play', 'fullscreenchange']) {
@@ -144,17 +207,20 @@
     }, 1000);
   }
 
+  // The request for the video the button is on. type "download" starts it; "sizes" only measures.
+  function requestFor(stream, sizes) {
+    // A player fed from memory (blob:) has no address of its own, so use its stream.
+    if (stream || !video) return { type: sizes ? 'streamSizes' : 'downloadStream', url: stream };
+    return { type: sizes ? 'sizes' : 'download', ...target(video),
+      preferStream: !SITES.test(location.hostname) && !/^https?:/.test(video.currentSrc) };
+  }
+
   async function start(quality, stream) {
     menu.hidden = true;
     busy = true;
     say('Starting…');
     try {
-      // A player fed from memory (blob:) has no address of its own, so use its stream.
-      const request = stream || !video ? { type: 'downloadStream', url: stream } : {
-        type: 'download', ...target(video),
-        preferStream: !SITES.test(location.hostname) && !/^https?:/.test(video.currentSrc)
-      };
-      const res = await chrome.runtime.sendMessage({ ...request, quality });
+      const res = await chrome.runtime.sendMessage({ ...requestFor(stream), quality });
       if (res.error) return finish(res.error);
       follow(res.id);
     } catch { finish('Reload this page and try again'); }
@@ -165,6 +231,7 @@
     b.textContent = label;
     b.addEventListener('click', e => { if (e.isTrusted) action(); }); // ignore clicks faked by the page
     box.append(b);
+    return b;
   }
   // Every stream the browser saw, in case the automatic choice is an advert or a trailer.
   const found = document.createElement('div');
@@ -179,7 +246,48 @@
         () => start(undefined, s.url), found);
     });
   }
-  for (const [value, label] of QUALITIES) item(label, () => start(value));
+  // Movies can be many gigabytes, so each choice shows what it will really weigh.
+  const sizeLine = document.createElement('div');
+  sizeLine.style.cssText = 'padding:6px 14px;font-weight:400;font-size:12px;color:#9ca3af';
+  menu.append(sizeLine);
+  const buttons = {};
+  for (const [value, label] of QUALITIES) buttons[value] = item(label, () => start(value));
+  const human = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.round(n / 1e3) + ' KB';
+
+  const measured = new WeakMap(); // video -> { at, res }
+  let measuring = 0;
+  function showSizes(res) {
+    if (!res || res.error || !res.choices) {
+      sizeLine.textContent = res?.error ? 'Size unknown: ' + res.error : '';
+      return;
+    }
+    const byKey = Object.fromEntries(res.choices.map(c => [c.quality, c]));
+    for (const [value, label] of QUALITIES) {
+      const c = byKey[value], b = buttons[value];
+      b.hidden = !c; // hidden when it is the same picture as another choice
+      if (!c) continue;
+      const size = c.bytes ? ' · ' + (c.exact ? '' : '≈ ') + human(c.bytes) : '';
+      const convert = !c.download ? ' (converted after download)' : '';
+      b.textContent = (c.label || label) + size + convert + (c.recommended ? ' ★ recommended' : '');
+      b.disabled = !c.fits;
+      b.title = c.fits ? '' : 'Not enough free disk space for this one';
+    }
+    const big = res.choices.find(c => c.recommended);
+    sizeLine.textContent = big ? 'This is a large video. The ★ choice keeps it a reasonable size.' : 'Sizes are measured before downloading.';
+  }
+  async function measure(stream) {
+    const cached = !stream && video && measured.get(video);
+    if (cached && Date.now() - cached.at < 600000) return showSizes(cached.res);
+    const mine = ++measuring, forVideo = video;
+    sizeLine.textContent = 'Measuring sizes…';
+    let res;
+    try { res = await chrome.runtime.sendMessage({ ...requestFor(stream, true), quality: 'best' }); }
+    catch { res = null; }
+    if (mine !== measuring) return; // the menu was opened again meanwhile
+    if (forVideo && res?.choices) measured.set(forVideo, { at: Date.now(), res });
+    showSizes(res);
+  }
+  item('↺ Reset button position', () => { pos = null; remember(); menu.hidden = true; place(); });
   item('✕ Hide on this video', () => {
     if (video) dismissed.add(video); else cornerHidden = true;
     menu.hidden = true; video = null; place();
@@ -187,9 +295,9 @@
   menu.append(found);
 
   hex.addEventListener('click', e => {
-    if (!e.isTrusted || busy) return;
+    if (!e.isTrusted || busy || justDragged) return;
     menu.hidden = !menu.hidden;
-    if (!menu.hidden) listStreams();
+    if (!menu.hidden) { listStreams(); measure(); }
   });
   // Keep clicks on the button from also pausing or opening the video underneath.
   for (const event of ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']) {

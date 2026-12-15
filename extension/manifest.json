@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tornado Stream",
-  "version": "2.9",
+  "version": "3.0",
   "description": "Download videos from web pages. Needs the Tornado Stream app running on this computer.",
   "permissions": [
     "contextMenus",

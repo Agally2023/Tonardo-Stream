@@ -17,6 +17,8 @@ from pathlib import Path
 
 APP = "http://127.0.0.1:8799"
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import convert  # noqa: E402
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -111,6 +113,28 @@ def check_versions_and_sync():
         assert updater.extension_version(copy) == version and (copy / "sniff.js").exists()
 
 
+def check_movie(base, site):
+    """A film comes in several qualities. Each must show its real size, and picking a lower one
+    must really give a smaller file."""
+    pieces = {n: sum(f.stat().st_size for f in site.glob(f"film/s{n}_*.ts")) for n in range(3)}
+    found = json.loads(get("/formats", {"url": base + "/film/master.m3u8"}))
+    assert "choices" in found, found
+    by = {c["quality"]: c for c in found["choices"]}
+    for quality, n in (("best", 0), ("720", 1), ("480", 2)):
+        assert abs(by[quality]["bytes"] - pieces[n]) < pieces[n] * 0.05, (quality, by[quality], pieces)
+    assert "1080" not in by, "1080p is the best here and must not be listed twice"
+    assert by["best"]["bytes"] > by["720"]["bytes"] > by["480"]["bytes"], by
+    assert by["small"]["download"] is False and by["small"]["bytes"] > 0, by
+    big = download({"url": base + "/film/master.m3u8", "quality": "best", "title": "film best"})
+    mid = download({"url": base + "/film/master.m3u8", "quality": "720", "title": "film 720"})
+    assert Path(mid["file"]).stat().st_size < Path(big["file"]).stat().st_size * 0.6, (big, mid)
+    # Not enough room must be said before the download starts, and with a way out.
+    assert convert.space_needed([{"ext": "mp4", "protocol": "https"}], 100, "best") == 105
+    assert convert.space_needed([{"ext": "mp4", "protocol": "m3u8_native"}], 100, "best") == 200
+    assert convert.space_needed([{"ext": "mp4"}, {"ext": "m4a"}], 100, "best") == 200
+    assert convert.space_needed([{"ext": "mp4"}], 100, "small", 40) == 140
+
+
 def main():
     check_versions_and_sync()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -125,6 +149,16 @@ def main():
                                str(site / "index.m3u8")], check=True)
         # Run inside the folder: on Windows ffmpeg otherwise puts the pieces elsewhere.
         subprocess.run(make + ["-f", "dash", "split.mpd"], check=True, cwd=site)
+        (site / "film").mkdir()
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=25",
+                        "-f", "lavfi", "-i", "sine", "-t", "24", "-filter_complex",
+                        "[0:v]split=3[a][b][c];[a]scale=1920:1080[v0];[b]scale=1280:720[v1];[c]scale=854:480[v2]",
+                        "-map", "[v0]", "-map", "[v1]", "-map", "[v2]", "-map", "1:a", "-map", "1:a", "-map", "1:a",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-b:v:0", "6000k", "-b:v:1", "2500k",
+                        "-b:v:2", "900k", "-c:a", "aac", "-b:a", "128k", "-f", "hls", "-hls_time", "4",
+                        "-hls_list_size", "0", "-var_stream_map", "v:0,a:0 v:1,a:1 v:2,a:2",
+                        "-master_pl_name", "master.m3u8", "-hls_segment_filename", "s%v_%03d.ts", "p%v.m3u8"],
+                       check=True, cwd=site / "film")
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(site)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
@@ -145,6 +179,7 @@ def main():
             job = download({"url": base + "/index.m3u8", "quality": "best",
                             "title": 'My: "stream" 100%', "referer": base + "/"})
             check_sizes(base, site)
+            check_movie(base, site)
             job = download({"url": base + "/split.mpd", "quality": "best", "title": "merged"})
             assert job["convert"] == 100 and job["download"] == 100, job
             download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",

@@ -49,14 +49,14 @@ def segments(playlist, base):
     return found
 
 
-def pieces_size(ydl, pieces, headers):
+def pieces_size(ydl, pieces, headers, sample=SAMPLE):
     """(bytes, exact) for a list of (address, seconds, known bytes)."""
     if not pieces:
         return 0, False
     if all(known for *_, known in pieces):
         return sum(known for *_, known in pieces), True
-    step = max(1, len(pieces) / SAMPLE)
-    chosen = [pieces[int(i * step)] for i in range(min(SAMPLE, len(pieces)))]
+    step = max(1, len(pieces) / sample)
+    chosen = [pieces[int(i * step)] for i in range(min(sample, len(pieces)))]
     with ThreadPoolExecutor(8) as pool:
         sizes = list(pool.map(lambda p: p[2] or ask(ydl, p[0], headers), chosen))
     measured = [(size, p[1]) for size, p in zip(sizes, chosen) if size]
@@ -71,7 +71,7 @@ def pieces_size(ydl, pieces, headers):
     return int(sum(size for size, _ in measured) / len(measured) * len(pieces)), False
 
 
-def format_size(ydl, f, duration):
+def format_size(ydl, f, duration, sample=SAMPLE):
     """(bytes, exact) for one chosen video or audio format."""
     headers = dict(f.get("http_headers") or {})
     protocol = f.get("protocol") or ""
@@ -80,11 +80,11 @@ def format_size(ydl, f, duration):
             base = f.get("fragment_base_url") or f.get("url") or ""
             size = pieces_size(ydl, [(p.get("url") or urljoin(base, p.get("path", "")),
                                       p.get("duration") or 0, p.get("filesize") or 0)
-                                     for p in f["fragments"]], headers)
+                                     for p in f["fragments"]], headers, sample)
         elif protocol.startswith("m3u8"):
             response = ydl.urlopen(Request(f["url"], headers=headers))
             text = response.read(8_000_000).decode("utf-8", "replace")
-            size = pieces_size(ydl, segments(text, response.url), headers)
+            size = pieces_size(ydl, segments(text, response.url), headers, sample)
         else:
             exact = ask(ydl, f["url"], headers)
             size = exact, bool(exact)

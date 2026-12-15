@@ -58,7 +58,8 @@ PAGE = """<!doctype html><meta charset="utf-8">
   <option value="small">Small file, 720p (about 600 MB per hour)</option>
   <option value="smallest">Smallest file, 480p (about 300 MB per hour)</option>
   <option value="audio">Audio only</option></select>
- <button id="go">Start Download</button><button onclick="addbox.close()">Cancel</button>
+ <div id="sizenote" style="font-size:12px;color:#555;min-height:1.3em"></div>
+ <button id="go">Start Download</button><button id="check">Check sizes</button><button onclick="addbox.close()">Cancel</button>
 </dialog>
 <dialog id="shrinkbox">
  <b>Make a smaller copy</b>
@@ -131,6 +132,27 @@ $('go').onclick=async()=>{
   const d=await post('/download',{url,quality:$('q').value});
   if(d.error){alert(d.error);return}
   $('url').value=''; $('addbox').close(); selected=d.id; refresh(); post('/open-dialog',{id:d.id});
+};
+// A movie can be many gigabytes. This measures each quality first, so the choice is an informed one.
+const plainChoices=$('q').innerHTML;
+$('url').addEventListener('input',()=>{$('q').innerHTML=plainChoices;$('sizenote').textContent=''});
+$('check').onclick=async()=>{
+  const url=$('url').value.trim(); if(!url)return;
+  $('check').disabled=true; $('sizenote').textContent='Measuring sizes… this can take a few seconds.';
+  try{
+    const d=await post('/formats',{url});
+    if(d.error){$('sizenote').textContent=d.error;return}
+    const keep=$('q').value;
+    $('q').innerHTML=d.choices.map(c=>'<option value="'+c.quality+'"'+(c.fits?'':' disabled')+'>'+c.label+
+      (c.bytes?' - '+(c.exact?'':'about ')+size(c.bytes):'')+(c.download?'':' (converted after download)')+
+      (c.recommended?' - recommended':'')+(c.fits?'':' - not enough disk space')+'</option>').join('')+
+      '<option value="audio">Audio only</option>';
+    const pick=d.choices.find(c=>c.recommended)||d.choices.find(c=>c.quality===keep&&c.fits)||d.choices.find(c=>c.fits);
+    if(pick)$('q').value=pick.quality;
+    $('sizenote').textContent=d.choices.some(c=>c.recommended)?'This is a large video. The recommended choice keeps it a reasonable size.':
+      'Free space on this computer: '+size(d.free);
+  }catch{$('sizenote').textContent='Could not measure the sizes.'}
+  finally{$('check').disabled=false}
 };
 $('shrink').onclick=()=>{const j=current(); if(!j)return;
   $('shrinkname').textContent=(j.title||j.page)+' is '+size(j.total_bytes); $('shrinkbox').showModal()};
