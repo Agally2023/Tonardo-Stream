@@ -86,9 +86,17 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as p:
 
     # It keeps its place on the video when the video is resized.
     page.evaluate("document.getElementById('v').style.width='320px'")
-    time.sleep(0.8)
-    smaller = box(page)
+    smaller = None
+    for _ in range(20):  # a slow computer may take a moment to notice
+        time.sleep(0.5)
+        smaller = box(page)
+        if smaller["display"] == "block":
+            break
     print("after resize", smaller)
+    if smaller["display"] != "block":
+        print(page.evaluate("""() => { const v = document.getElementById('v'), r = v.getBoundingClientRect();
+            return {rect: [r.x, r.y, r.width, r.height], visibility: getComputedStyle(v).visibility,
+            full: String(document.fullscreenElement), inner: [innerWidth, innerHeight]}; }"""))
     if not (100 <= smaller["x"] <= 100 + 320):
         fail("the button left the video when it shrank")
 
