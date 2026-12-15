@@ -49,6 +49,7 @@ import convert
 import dialog
 import library
 import naming
+import settings
 import sizing
 import window
 import updater
@@ -150,7 +151,9 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
     job.update(total_bytes=sum(sizes), exact=exact)
     if quality in convert.SMALLER:
         job["final_bytes"] = convert.smaller_size(quality, info.get("duration"), sum(sizes))
-    check_space(sum(sizes), len(ids))
+    single = len(ids) == 1 and all(f.get("protocol") in ("http", "https") and f.get("ext") == "mp4"
+                                   for f in chosen)
+    check_space(sum(sizes), len(ids), job["final_bytes"], copy=not single or quality in convert.SMALLER)
     # A bare stream is usually called "master" or "index", so prefer the page title.
     name = (title or naming.tidy(info.get("title"), host_of(url))
             or time.strftime("Video %Y-%m-%d %H-%M"))
@@ -222,11 +225,12 @@ class NoSpace(Exception):
     pass
 
 
-def check_space(size, parts):
+def check_space(size, parts, final=0, copy=True):
     """A film can be many gigabytes, so say at the start if it will not fit."""
     free = shutil.disk_usage(OUT).free
-    # Converting writes a second copy before the downloaded one is removed.
-    needed = size * 2
+    # Putting video and sound together writes a second copy before the downloaded one is removed.
+    # Making the file smaller only needs room for the smaller copy. A single mp4 is just moved.
+    needed = int(size * 1.05 + (final or size if copy else 0))
     if size and free < needed:
         raise NoSpace(f"Not enough free disk space. This needs about {sizing.readable(needed)} "
                       f"and there is {sizing.readable(free)}.")
@@ -344,7 +348,7 @@ def run_shrink(job, root):
     estimate = convert.smaller_size(level, seconds, source.stat().st_size)
     if not estimate:
         raise RuntimeError("This video is already small, so shrinking it would gain little.")
-    check_space(estimate, 1)
+    check_space(estimate, 1, copy=False)
     job.update(state="Converting", message="Converting...", download=100,
                total_bytes=estimate, final_bytes=estimate, done_bytes=0)
     out = root / "smaller.mp4"
@@ -577,6 +581,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"enabled": cloud.ENABLED, "email": email, "history": rows})
         if self.path.startswith("/dialog/"):
             return self.send(dialog.PAGE, kind="text/html")
+        if self.path == "/settings":
+            return self.send(settings.load())
         if self.path == "/downloads.json":
             newest = sorted(JOBS.items(), key=lambda item: -item[1]["added"])
             return self.send({"downloads": [library.public(k, j) for k, j in newest]})
@@ -606,6 +612,12 @@ class Handler(BaseHTTPRequestHandler):
         # Requiring JSON stops other websites from silently submitting links.
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "Forbidden"}, 403)
+        if self.path == "/settings":
+            try:
+                settings.save(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))["quality"])
+            except (ValueError, KeyError, TypeError, OSError):
+                return self.send({"error": "Bad request"}, 400)
+            return self.send(settings.load())
         if self.path in ("/control", "/open-dialog", "/close") or self.path.startswith("/cancel/"):
             try:
                 data = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
@@ -634,7 +646,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": f"Sign in first at http://{HOST}:{PORT}"}, 401)
         try:
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            url, quality = data["url"], data["quality"]
+            url, quality = data["url"], data.get("quality", "default")
+            if quality == "default":
+                quality = settings.load()["quality"]
             assert urlparse(url).scheme in ("http", "https")
             assert quality in ("best", "1080", "720", "480", "audio", *convert.SMALLER)
             fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:4]

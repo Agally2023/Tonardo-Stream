@@ -179,6 +179,13 @@ def main():
             heavy = (site / "heavy.mp4").stat().st_size
             job = download({"url": base + "/heavy.mp4", "quality": "smallest"})
             assert Path(job["file"]).stat().st_size < heavy / 2, (job, heavy)
+            # The size chosen in Options is used when the browser button sends none.
+            assert json.loads(get("/settings"))["quality"] == "small"
+            get("/settings", {"quality": "smallest"})
+            job = download({"url": base + "/heavy.mp4", "title": "default size", "quality": "default"})
+            assert job["quality"] == "smallest", job
+            assert Path(job["file"]).stat().st_size < (site / "heavy.mp4").stat().st_size / 2, job
+            get("/settings", {"quality": "best"})
             job = download({"url": base + "/heavy.mp4", "quality": "best", "title": "keep me"})
             original = Path(job["file"])
             get("/control", {"id": job["id"], "action": "smallest"})

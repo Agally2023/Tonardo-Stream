@@ -18,7 +18,8 @@ async function fallbacksFor(tabId, url, page) {
 }
 
 async function download(url, quality, extra = {}, tabId, page) {
-  quality = quality || (await chrome.storage.local.get('quality')).quality || 'best';
+  // 'default' means the size chosen in the app's Options.
+  quality = quality || (await chrome.storage.local.get('quality')).quality || 'default';
   const fallbacks = await fallbacksFor(tabId, url, page);
   const cookies = await cookiesFor([url, ...fallbacks.map(f => f.url)]);
   try {

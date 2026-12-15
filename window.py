@@ -76,6 +76,14 @@ PAGE = """<!doctype html><meta charset="utf-8">
   <li>Turn on <b>Developer mode</b>.</li><li>Click <b>Load unpacked</b> and choose this folder:<br><code id="extfolder"></code></li>
   <li>Reload your video pages.</li></ol></div>
   <button onclick="post('/folder')">Open the extension folder</button></fieldset>
+ <fieldset><legend>Size of downloads</legend>
+  <div>Used when you click the green button's first choice, or a link has no size chosen. Movies in
+   best quality can be 5 to 9 GB, so the default is smaller.</div>
+  <select id="defsize"><option value="best">Best quality (largest)</option><option value="1080">Up to 1080p</option>
+   <option value="720">Up to 720p</option><option value="480">Up to 480p</option>
+   <option value="compact">Smaller file, 1080p (about 1.2 GB per hour)</option>
+   <option value="small">Small file, 720p (about 600 MB per hour)</option>
+   <option value="smallest">Smallest file, 480p (about 300 MB per hour)</option></select></fieldset>
  <fieldset><legend>Update</legend>
   <div id="version">Version</div>
   <button onclick="check()">Check for updates</button><button id="install" hidden onclick="install()">Download and install</button>
@@ -140,6 +148,8 @@ $('delete').onclick=()=>{const j=current(); if(j&&confirm('Remove "'+(j.title||j
 $('stopall').onclick=()=>act('stopall',''); $('clear').onclick=()=>act('clear','');
 $('folder').onclick=()=>act('folder','');
 $('opts').onclick=()=>{$('optbox').showModal(); me()};
+fetch('/settings').then(r=>r.json()).then(s=>{$('defsize').value=s.quality;$('q').value=s.quality});
+$('defsize').onchange=()=>post('/settings',{quality:$('defsize').value}).then(s=>{$('q').value=s.quality});
 async function check(){
   $('upd').textContent='Checking...';
   const u=await (await fetch('/update')).json();
