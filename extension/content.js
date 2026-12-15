@@ -17,7 +17,7 @@
     #hex:hover { transform: scale(1.1) }
     #hex.drag { cursor: grabbing; transform: scale(1.15) }
     #menu, #note { background: #111; color: #fff; border: 1px solid #16a34a; border-radius: 8px; box-shadow: 0 4px 14px #0009 }
-    #menu { display: flex; flex-direction: column; min-width: 180px; overflow: hidden }
+    #menu { display: flex; flex-direction: column; min-width: 180px; max-width: 300px; overflow: hidden }
     #menu button { background: none; text-align: left; padding: 9px 14px }
     #menu button:hover { background: #166534 }
     #note { padding: 6px 10px; max-width: 240px }
@@ -248,7 +248,7 @@
   }
   // Movies can be many gigabytes, so each choice shows what it will really weigh.
   const sizeLine = document.createElement('div');
-  sizeLine.style.cssText = 'padding:6px 14px;font-weight:400;font-size:12px;color:#9ca3af';
+  sizeLine.style.cssText = 'padding:6px 14px;font-weight:400;font-size:12px;color:#9ca3af;white-space:normal;overflow-wrap:anywhere';
   menu.append(sizeLine);
   const buttons = {};
   for (const [value, label] of QUALITIES) buttons[value] = item(label, () => start(value));

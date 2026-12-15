@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as p:
     time.sleep(0.3)
     if box(page)["h"] < 150:
         fail("a click no longer opens the menu")
-    page.mouse.click(5, 690)  # click elsewhere closes it
+    page.mouse.click(950, 100)  # click on an empty part of the page closes it
     time.sleep(0.3)
 
     # It keeps its place on the video when the video is resized.
