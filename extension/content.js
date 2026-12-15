@@ -29,6 +29,9 @@
   const hex = root.getElementById('hex'), menu = root.getElementById('menu'), note = root.getElementById('note');
 
   let video = null, busy = false;
+  // The button can be dragged off the part of the picture it covers, and stays there.
+  let offset = { x: 0, y: 0 }, dragging = false, justDragged = false;
+  try { chrome.storage.local.get('hexOffset').then(r => { if (r.hexOffset) offset = r.hexOffset; }); } catch { /* reloaded */ }
   const dismissed = new WeakSet();
   let cornerHidden = false;
 
@@ -48,9 +51,19 @@
   // to get the one the button is on, even when the page holds several.
   const SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|reddit\.com|twitch\.tv)$/;
 
+  // The name of the video: the page's own heading when it has one, as the tab title is often
+  // full of advertising. Frames inside a page only know their own, unhelpful, title.
+  function pageTitle() {
+    if (window !== top) return '';
+    const meta = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]');
+    const heading = document.querySelector('h1');
+    return [meta && meta.content, heading && heading.textContent, document.title]
+      .map(t => (t || '').trim()).find(t => t.length > 2 && t.length < 200) || '';
+  }
+
   function target(v) {
     if (!SITES.test(location.hostname) && /^https?:/.test(v.currentSrc)) {
-      return { url: v.currentSrc, referer: location.origin + '/', title: document.title };
+      return { url: v.currentSrc, referer: location.origin + '/', title: pageTitle() };
     }
     return { url: videoUrl(v) };
   }
@@ -113,8 +126,11 @@
     const parent = full || document.documentElement;
     if (host.parentNode !== parent) parent.appendChild(host);
     host.style.display = 'block';
-    host.style.top = (r ? Math.max(r.top + 8, 8) : 8) + 'px';
-    host.style.right = (r ? Math.max(document.documentElement.clientWidth - r.right + 8, 8) : 8) + 'px';
+    const wide = document.documentElement.clientWidth;
+    const top = (r ? Math.max(r.top + 8, 8) : 8) + offset.y;
+    const right = (r ? Math.max(wide - r.right + 8, 8) : 8) - offset.x;
+    host.style.top = Math.min(Math.max(top, 0), innerHeight - 48) + 'px';
+    host.style.right = Math.min(Math.max(right, 0), wide - 48) + 'px';
   }
 
   setInterval(place, 500);
@@ -151,7 +167,7 @@
     try {
       // A player fed from memory (blob:) has no address of its own, so use its stream.
       const request = stream || !video ? { type: 'downloadStream', url: stream } : {
-        type: 'download', ...target(video),
+        type: 'download', title: pageTitle(), ...target(video),
         preferStream: !SITES.test(location.hostname) && !/^https?:/.test(video.currentSrc)
       };
       const res = await chrome.runtime.sendMessage({ ...request, quality });
@@ -179,6 +195,7 @@
         () => start(undefined, s.url), found);
     });
   }
+  item('⬇ Download (the size set in the app)', () => start('default'));
   for (const [value, label] of QUALITIES) item(label, () => start(value));
   item('✕ Hide on this video', () => {
     if (video) dismissed.add(video); else cornerHidden = true;
@@ -186,8 +203,32 @@
   });
   menu.append(found);
 
+  hex.addEventListener('pointerdown', e => {
+    if (!e.isTrusted || e.button !== 0) return;
+    const from = { x: e.clientX, y: e.clientY, was: { ...offset } };
+    hex.setPointerCapture(e.pointerId);
+    const move = m => {
+      const dx = m.clientX - from.x, dy = m.clientY - from.y;
+      if (!dragging && Math.hypot(dx, dy) < 5) return; // a click, not a drag
+      dragging = true;
+      menu.hidden = true;
+      offset = { x: from.was.x + dx, y: from.was.y + dy };
+      place();
+    };
+    const up = () => {
+      hex.removeEventListener('pointermove', move);
+      hex.removeEventListener('pointerup', up);
+      if (!dragging) return;
+      dragging = false;
+      justDragged = true; // the click that ends a drag must not open the menu
+      setTimeout(() => { justDragged = false; }, 0);
+      try { chrome.storage.local.set({ hexOffset: offset }); } catch { /* reloaded */ }
+    };
+    hex.addEventListener('pointermove', move);
+    hex.addEventListener('pointerup', up);
+  });
   hex.addEventListener('click', e => {
-    if (!e.isTrusted || busy) return;
+    if (!e.isTrusted || busy || justDragged) return;
     menu.hidden = !menu.hidden;
     if (!menu.hidden) listStreams();
   });

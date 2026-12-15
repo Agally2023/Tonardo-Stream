@@ -101,9 +101,10 @@ class Engine(private val context: Context) {
             ?.let { list -> (0 until list.length()).map { list.getJSONObject(it) } } ?: listOf(info)
         val ids = chosen.map { it.optString("format_id") }.filter { it.isNotEmpty() }
         check(ids.isNotEmpty()) { "No video was found on this page." }
-        val title = source.title?.takeIf { it.isNotBlank() } ?: info.optString("title", "video")
-        val name = "${title.take(80)} [${info.optString("id").take(20)}]"
-            .replace(Regex("""[\\/:*?"<>|%\p{Cntrl}]+"""), " ").trim()
+        val host = runCatching { java.net.URI(source.referer ?: source.url).host }.getOrNull() ?: ""
+        val name = Names.tidy(source.title, host)
+            .ifEmpty { Names.tidy(info.optString("title"), host) }
+            .ifEmpty { java.text.SimpleDateFormat("'Video' yyyy-MM-dd HH-mm", java.util.Locale.US).format(java.util.Date()) }
 
         val headers = mutableMapOf<String, String>()
         source.referer?.let { headers["Referer"] = it }
@@ -154,7 +155,7 @@ class Engine(private val context: Context) {
             .filter { it.name.startsWith("part.") && it.extension !in listOf("part", "ytdl", "aria2") }
             .sorted()
         check(parts.isNotEmpty()) { "Nothing was downloaded." }
-        return parts to "$name $quality"
+        return parts to name
     }
 
     private class Info(val video: Boolean, val audio: Boolean, val seconds: Double)
@@ -228,7 +229,6 @@ class Engine(private val context: Context) {
                     val args = listOf("-i", source.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2")
                     if (run(args, out, seconds, onConvert)) {
                         parts.forEach { it.delete() }
-                        parts.forEach { it.delete() }
                         return Result(listOf(out), "")
                     }
                 }
@@ -259,6 +259,11 @@ class Engine(private val context: Context) {
                         return Result(listOf(out), why)
                     }
                 }
+            } else if (audio != null) {
+                // A sound file such as mp3 is already what was wanted, so it is saved as it is.
+                val out = File(folder, "$name.${audio.extension}")
+                audio.renameTo(out)
+                return Result(listOf(out), "")
             }
         } catch (e: Exception) {
             // Fall through and keep what was downloaded.

@@ -99,6 +99,9 @@ def finish(parts, name, quality, folder, progress, stopped=lambda: False):
             out = free(folder, name, ext)
             if ffmpeg([*args, "-c", "copy", *extra], out, seconds, progress, stopped):
                 return [out], why
+    elif audio:
+        # A sound file such as mp3 is already what was wanted, so it is saved as it is.
+        return [keep(audio, folder, name)], ""
     kept = [keep(p, folder, name) for p in parts]
     return kept, " (could not convert, so the downloaded file was kept as it is)"
 

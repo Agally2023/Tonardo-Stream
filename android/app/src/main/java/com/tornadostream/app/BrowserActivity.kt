@@ -254,14 +254,19 @@ class BrowserActivity : Activity() {
         val values = arrayOf("best", "1080", "720", "480", "compact", "small", "smallest", "audio")
         AlertDialog.Builder(this).setTitle("Quality").setItems(names) { _, i ->
             val stream = url != page
-            startForegroundService(Intent(this, DownloadService::class.java)
-                .putExtra("url", url)
-                .putExtra("quality", values[i])
-                .putExtra("agent", web.settings.userAgentString)
-                .putExtra("referer", if (stream) page else null)
-                .putExtra("title", if (stream) web.title else null)
-                .putExtra("cookies", cookies(listOf(url, page))))
-            startActivity(Intent(this, ProgressActivity::class.java))
+            // The page's own heading is a better name than the tab title, which is full of advertising.
+            web.evaluateJavascript(HEADING) { result ->
+                val heading = (runCatching { org.json.JSONTokener(result).nextValue() }.getOrNull() as? String)
+                    ?.takeIf { it.isNotBlank() } ?: web.title
+                startForegroundService(Intent(this, DownloadService::class.java)
+                    .putExtra("url", url)
+                    .putExtra("quality", values[i])
+                    .putExtra("agent", web.settings.userAgentString)
+                    .putExtra("referer", if (stream) page else null)
+                    .putExtra("title", if (stream) heading else null)
+                    .putExtra("cookies", cookies(listOf(url, page))))
+                startActivity(Intent(this, ProgressActivity::class.java))
+            }
         }.show()
     }
 
@@ -301,10 +306,19 @@ class BrowserActivity : Activity() {
     }
 
     private companion object {
-        val VIDEO_FILE = Regex("""\.(m3u8|mpd|mp4|webm|m4v|mkv)$""", RegexOption.IGNORE_CASE)
+        val VIDEO_FILE = Regex("""\.(m3u8|mpd|mp4|webm|m4v|mkv|mp3|m4a|aac|ogg|opus|wav|flac)$""", RegexOption.IGNORE_CASE)
         // Sites the downloader reads best from the page's own link.
         val KNOWN = listOf("youtube.com", "youtu.be", "facebook.com", "instagram.com", "tiktok.com",
             "twitter.com", "x.com", "vimeo.com", "dailymotion.com", "reddit.com", "twitch.tv")
+
+        const val HEADING = """
+(() => {
+  const meta = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]');
+  const heading = document.querySelector('h1');
+  return [meta && meta.content, heading && heading.textContent, document.title]
+    .map(t => (t || '').trim()).find(t => t.length > 2 && t.length < 200) || '';
+})()
+"""
 
         // Movie sites often disguise a playlist as a .txt or .jpg file, so look at what comes back.
         const val SCRIPT = """
@@ -344,7 +358,9 @@ class BrowserActivity : Activity() {
     .sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)[0];
   setInterval(() => {
     const video = largest('video');
+    const playing = [...document.querySelectorAll('audio')].find(a => !a.paused && a.currentSrc);
     if (video) say({ video: true, stream: video.element.currentSrc || '' });
+    else if (playing) say({ video: true, stream: playing.currentSrc });
     if (window === top) {
       const target = video || largest('iframe');
       if (target) say({ box: [target.box.right, target.box.top, innerWidth] });

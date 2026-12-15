@@ -67,6 +67,15 @@ The app lists every download with its size, status, time left and speed. Select 
 one from the browser, to see its own window. If it fails, **Copy report** gives the details to send
 when asking for help.
 
+**Moving the button.** Drag the green button anywhere on or around the video. It stays where you put it.
+
+**Size of downloads.** Movies in best quality are often 5 to 9 GB. The green button's first choice
+uses the size set in **Options**, which starts at "Small file, 720p" (about 1.2 GB for a two-hour
+film). Best quality is still in the list. The app also checks free disk space before it starts.
+
+**Music.** Mp3 and other sound files download as they are, and the green button and the right-click
+menu also appear for pages that play audio. "Audio only (MP3)" turns any video into an mp3.
+
 **Smaller files.** Pick a "smaller file" choice when downloading, or select a finished video in the
 Windows app and click **Make Smaller** (the original is kept). A two-hour film comes to about
 2.4 GB at 1080p, 1.2 GB at 720p or 600 MB at 480p. Lower sizes lose some picture detail. A long

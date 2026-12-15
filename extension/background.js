@@ -18,7 +18,8 @@ async function fallbacksFor(tabId, url, page) {
 }
 
 async function download(url, quality, extra = {}, tabId, page) {
-  quality = quality || (await chrome.storage.local.get('quality')).quality || 'best';
+  // 'default' means the size chosen in the app's Options.
+  quality = quality || (await chrome.storage.local.get('quality')).quality || 'default';
   const fallbacks = await fallbacksFor(tabId, url, page);
   const cookies = await cookiesFor([url, ...fallbacks.map(f => f.url)]);
   try {
@@ -53,6 +54,8 @@ function kindOf(url, type, size) {
   // Skip the small pieces a stream is made of.
   if (/\.(ts|m4s)$/.test(path) || type.includes('mp2t')) return;
   if ((type.startsWith('video/') || /\.(mp4|webm|mkv|mov|flv)$/.test(path)) && size > 1e6) return 'Video file';
+  // Music and other sound files, such as mp3. Short sounds (clicks, adverts) are skipped.
+  if ((type.startsWith('audio/') || /\.(mp3|m4a|aac|ogg|opus|wav|flac|wma)$/.test(path)) && size > 2e5) return 'Audio file';
 }
 
 // The site that asked for the stream. Chrome calls it initiator, Firefox originUrl.
@@ -73,8 +76,9 @@ function remember(tabId, stream) {
     } else {
       // When full, a playlist is worth more than an old single file.
       if (list.length >= 20) {
-        const spare = list.findIndex(s => s.kind === 'Video file');
-        if (spare < 0 || stream.kind === 'Video file') return;
+        const single = s => s.kind.endsWith('file');
+        const spare = list.findIndex(single);
+        if (spare < 0 || single(stream)) return;
         list.splice(spare, 1);
       }
       list.push(stream);
@@ -106,7 +110,7 @@ chrome.webRequest.onHeadersReceived.addListener(d => {
 }, web, ['responseHeaders']);
 
 // Main playlists first, then other playlists, then single files.
-const rank = s => s.master ? 0 : s.kind !== 'Video file' ? 1 : 2;
+const rank = s => s.master ? 0 : s.kind === 'Audio file' ? 3 : s.kind !== 'Video file' ? 1 : 2;
 const ordered = list => [...list].sort((a, b) => rank(a) - rank(b));
 
 function forget(tabId) {
@@ -137,10 +141,10 @@ async function downloadVideo(m, tabId, frameId, tabUrl) {
   // The address of an embedded frame (an overlay, an advert) is often refused on its own.
   const page = frameId > 0 && /^https?:/.test(tabUrl) ? tabUrl : undefined;
   if (page && onSite(page) && !onSite(m.url)) return download(page, m.quality, {}, tabId);
-  const stream = m.preferStream && (await streams(tabId)).find(s => s.kind !== 'Video file');
+  const stream = m.preferStream && (await streams(tabId)).find(s => /stream/.test(s.kind));
   if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId, page);
   const tab = await chrome.tabs.get(tabId);
-  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: tab.title }, tabId, page);
+  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: m.title || tab.title }, tabId, page);
 }
 
 // Lets the app show whether the extension is installed and talking to it. The app also
@@ -179,7 +183,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: 'dl', title: 'Download this video', contexts: ['link', 'video', 'page'] });
+  chrome.contextMenus.create({ id: 'dl', title: 'Download this video or audio', contexts: ['link', 'video', 'audio', 'page'] });
   greet();
 });
 
