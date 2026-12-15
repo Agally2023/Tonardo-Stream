@@ -101,9 +101,10 @@ class Engine(private val context: Context) {
             ?.let { list -> (0 until list.length()).map { list.getJSONObject(it) } } ?: listOf(info)
         val ids = chosen.map { it.optString("format_id") }.filter { it.isNotEmpty() }
         check(ids.isNotEmpty()) { "No video was found on this page." }
-        val title = source.title?.takeIf { it.isNotBlank() } ?: info.optString("title", "video")
-        val name = "${title.take(80)} [${info.optString("id").take(20)}]"
-            .replace(Regex("""[\\/:*?"<>|%\p{Cntrl}]+"""), " ").trim()
+        val host = runCatching { java.net.URI(source.referer ?: source.url).host }.getOrNull() ?: ""
+        val name = Names.tidy(source.title, host)
+            .ifEmpty { Names.tidy(info.optString("title"), host) }
+            .ifEmpty { java.text.SimpleDateFormat("'Video' yyyy-MM-dd HH-mm", java.util.Locale.US).format(java.util.Date()) }
 
         val headers = mutableMapOf<String, String>()
         source.referer?.let { headers["Referer"] = it }
@@ -154,7 +155,7 @@ class Engine(private val context: Context) {
             .filter { it.name.startsWith("part.") && it.extension !in listOf("part", "ytdl", "aria2") }
             .sorted()
         check(parts.isNotEmpty()) { "Nothing was downloaded." }
-        return parts to "$name $quality"
+        return parts to name
     }
 
     private class Info(val video: Boolean, val audio: Boolean, val seconds: Double)

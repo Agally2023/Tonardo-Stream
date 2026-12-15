@@ -48,9 +48,19 @@
   // to get the one the button is on, even when the page holds several.
   const SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|reddit\.com|twitch\.tv)$/;
 
+  // The name of the video: the page's own heading when it has one, as the tab title is often
+  // full of advertising. Frames inside a page only know their own, unhelpful, title.
+  function pageTitle() {
+    if (window !== top) return '';
+    const meta = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]');
+    const heading = document.querySelector('h1');
+    return [meta && meta.content, heading && heading.textContent, document.title]
+      .map(t => (t || '').trim()).find(t => t.length > 2 && t.length < 200) || '';
+  }
+
   function target(v) {
     if (!SITES.test(location.hostname) && /^https?:/.test(v.currentSrc)) {
-      return { url: v.currentSrc, referer: location.origin + '/', title: document.title };
+      return { url: v.currentSrc, referer: location.origin + '/', title: pageTitle() };
     }
     return { url: videoUrl(v) };
   }
@@ -151,7 +161,7 @@
     try {
       // A player fed from memory (blob:) has no address of its own, so use its stream.
       const request = stream || !video ? { type: 'downloadStream', url: stream } : {
-        type: 'download', ...target(video),
+        type: 'download', title: pageTitle(), ...target(video),
         preferStream: !SITES.test(location.hostname) && !/^https?:/.test(video.currentSrc)
       };
       const res = await chrome.runtime.sendMessage({ ...request, quality });

@@ -140,7 +140,7 @@ async function downloadVideo(m, tabId, frameId, tabUrl) {
   const stream = m.preferStream && (await streams(tabId)).find(s => s.kind !== 'Video file');
   if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId, page);
   const tab = await chrome.tabs.get(tabId);
-  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: tab.title }, tabId, page);
+  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: m.title || tab.title }, tabId, page);
 }
 
 // Lets the app show whether the extension is installed and talking to it. The app also

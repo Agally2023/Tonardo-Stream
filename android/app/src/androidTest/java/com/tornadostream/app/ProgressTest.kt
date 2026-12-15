@@ -32,3 +32,21 @@ class ProgressTest {
         assertEquals(11, Status.download)
     }
 }
+
+/** Page titles become the names of videos. */
+@RunWith(AndroidJUnit4::class)
+class NamesTest {
+    @Test fun tidiesPageTitles() {
+        val cases = listOf(
+            Triple("Watch Inception (2010) Online Free - 123Movies", "123movies.to", "Inception (2010)"),
+            Triple("Inception 2010 Full Movie | HD - Putlocker", "putlocker.vip", "Inception 2010"),
+            Triple("Download Breaking Bad S01E02 Free Online | FMovies", "fmovies.ps", "Breaking Bad S01E02"),
+            Triple("Big Buck Bunny - YouTube", "www.youtube.com", "Big Buck Bunny"),
+            Triple("Born Free (1966) [HD]", "x.com", "Born Free (1966)"),
+            Triple("Movie.Name.2020.1080p.WEB-DL.x264-YIFY.mp4", "", "Movie Name 2020"),
+            Triple("master", "a.com", ""), Triple("index.m3u8", "a.com", ""),
+            Triple("3f9a8c7d2b1e4f60", "a.com", ""),
+            Triple("Watch Movies Online Free - 123Movies", "123movies.to", ""))
+        for ((title, host, want) in cases) assertEquals(title, want, Names.tidy(title, host))
+    }
+}

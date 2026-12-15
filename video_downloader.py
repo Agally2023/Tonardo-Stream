@@ -48,6 +48,7 @@ import cloud
 import convert
 import dialog
 import library
+import naming
 import sizing
 import window
 import updater
@@ -75,10 +76,8 @@ try:
 except ImportError:
     IMPERSONATE = False
 
-def clean_title(title):
-    """Make a page title safe to use as a file name."""
-    title = re.sub(r'[\\/:*?"<>|%\x00-\x1f]+', " ", title)
-    return " ".join(title.split()).encode()[:80].decode(errors="ignore").strip(" .")
+def host_of(url):
+    return urlparse(url or "").hostname or ""
 
 
 def extras(data):
@@ -89,7 +88,8 @@ def extras(data):
         if isinstance(value, str) and value.isprintable() and value:
             headers[name] = value[:2000]
     title = data.get("title")
-    return headers, clean_title(title) if isinstance(title, str) else ""
+    host = host_of(data.get("referer") or data.get("origin") or data.get("url") or "")
+    return headers, naming.tidy(title, host) if isinstance(title, str) else ""
 
 
 def options(headers, cookies, turbo):
@@ -143,7 +143,7 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
             # Recording a broadcast would run until it ends, with no progress to show.
             raise LiveVideo("This is a live broadcast. Download it after it has ended.")
         chosen = info.get("requested_formats") or [info]
-        job["title"] = title or info.get("title") or url
+        job["title"] = title or naming.tidy(info.get("title"), host_of(url)) or url
         job["message"] = "Measuring the file size..."
         sizes, exact = sizing.measure(ydl, chosen, info.get("duration"))
     ids = [f["format_id"] for f in chosen]
@@ -152,8 +152,9 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
         job["final_bytes"] = convert.smaller_size(quality, info.get("duration"), sum(sizes))
     check_space(sum(sizes), len(ids))
     # A bare stream is usually called "master" or "index", so prefer the page title.
-    name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title else
-            clean_title(f"{info.get('title') or 'video'}") + f" [{clean_title(str(info.get('id')))[:20]}]")
+    name = (title or naming.tidy(info.get("title"), host_of(url))
+            or time.strftime("Video %Y-%m-%d %H-%M"))
+    job["title"] = name
     part = {"n": 0, "before": 0}
     speed = sizing.Speed()
 
@@ -214,7 +215,7 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
                    if p.name.startswith("part.") and p.suffix not in (".part", ".ytdl", ".aria2"))
     if not parts:
         raise RuntimeError("Nothing was downloaded.")
-    return parts, f"{name} {quality}"
+    return parts, name
 
 
 class NoSpace(Exception):

@@ -70,6 +70,21 @@ def download(body):
     return job
 
 
+def check_names():
+    import naming
+    for title, host, want in [
+        ("Watch Inception (2010) Online Free - 123Movies", "123movies.to", "Inception (2010)"),
+        ("Inception 2010 Full Movie | HD - Putlocker", "putlocker.vip", "Inception 2010"),
+        ("Download Breaking Bad S01E02 Free Online | FMovies", "fmovies.ps", "Breaking Bad S01E02"),
+        ("Big Buck Bunny - YouTube", "www.youtube.com", "Big Buck Bunny"),
+        ("Born Free (1966) [HD]", "x.com", "Born Free (1966)"),
+        ("Movie.Name.2020.1080p.WEB-DL.x264-YIFY.mp4", "", "Movie Name 2020"),
+        ("master", "a.com", ""), ("index.m3u8", "a.com", ""), ("3f9a8c7d2b1e4f60", "a.com", ""),
+        ("Watch Movies Online Free - 123Movies", "123movies.to", ""),
+        ("Tom &amp; Jerry (2021) - Watch Online", "site.tv", "Tom & Jerry (2021)")]:
+        assert naming.tidy(title, host) == want, (title, naming.tidy(title, host))
+
+
 def check_sizes(base, site):
     """The size shown before downloading is right, and time left follows the real speed."""
     try:
@@ -145,6 +160,7 @@ def main():
             job = download({"url": base + "/index.m3u8", "quality": "best",
                             "title": 'My: "stream" 100%', "referer": base + "/"})
             check_sizes(base, site)
+            check_names()
             job = download({"url": base + "/split.mpd", "quality": "best", "title": "merged"})
             assert job["convert"] == 100 and job["download"] == 100, job
             download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",
@@ -212,11 +228,11 @@ def main():
             assert about["ffmpeg"] and about["aria2"], "a bundled tool is missing"
             files = sorted(p.name for p in (home / "Downloads" / "TornadoStream").iterdir())
             print(files)
-            assert any(f.endswith("best.mp4") and f.startswith("sample") for f in files), files
+            assert "sample.mp4" in files, files
             assert any(f.endswith(".mp3") for f in files), files
-            assert any(f.startswith("My stream 100 [") for f in files), files
-            assert any(f.startswith("fallback [") for f in files), files
-            merged = next(f for f in files if f.startswith("merged ["))
+            assert "My stream 100.mp4" in files, files
+            assert "fallback.mp4" in files, files
+            merged = "merged.mp4"
             streams = subprocess.run(["ffmpeg", "-i", str(home / "Downloads" / "TornadoStream" / merged)],
                                      capture_output=True, text=True).stderr
             assert "Video:" in streams and "Audio:" in streams, streams
