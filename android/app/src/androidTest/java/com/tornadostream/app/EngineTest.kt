@@ -45,6 +45,8 @@ class EngineTest {
         assertTrue("$size became ${result.files[0].length()}", result.files[0].length() < size / 2)
     }
 
+    @Test fun savesMusicAsItIs() = check("song.mp3", "best", "mp3")
+
     @Test fun makesMp3() = check("sample.mp4", "audio", "mp3")
 
     @Test fun repairsStreams() = check("index.m3u8", "best", "mp4")

@@ -229,7 +229,6 @@ class Engine(private val context: Context) {
                     val args = listOf("-i", source.absolutePath, "-vn", "-c:a", "libmp3lame", "-q:a", "2")
                     if (run(args, out, seconds, onConvert)) {
                         parts.forEach { it.delete() }
-                        parts.forEach { it.delete() }
                         return Result(listOf(out), "")
                     }
                 }
@@ -260,6 +259,11 @@ class Engine(private val context: Context) {
                         return Result(listOf(out), why)
                     }
                 }
+            } else if (audio != null) {
+                // A sound file such as mp3 is already what was wanted, so it is saved as it is.
+                val out = File(folder, "$name.${audio.extension}")
+                audio.renameTo(out)
+                return Result(listOf(out), "")
             }
         } catch (e: Exception) {
             // Fall through and keep what was downloaded.

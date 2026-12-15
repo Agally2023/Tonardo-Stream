@@ -166,6 +166,13 @@ def main():
             download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",
                       "fallbacks": [{"url": base + "/index.m3u8"}],
                       "cookies": [{"domain": "127.0.0.1", "name": "a", "value": "b"}]})
+            # A sound file such as mp3 downloads as it is, and is not mistaken for a failed video.
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=4",
+                            "-b:a", "128k", str(site / "song.mp3")], check=True)
+            job = download({"url": base + "/song.mp3", "quality": "best", "title": "My song"})
+            assert job["file"].endswith("My song.mp3") and job["message"].startswith("Saved"), job
+            assert "could not" not in job["message"], job
+            assert Path(job["file"]).stat().st_size == (site / "song.mp3").stat().st_size, job
             # Making smaller: while downloading, and afterwards without touching the original.
             subprocess.run(make + ["-vf", "noise=alls=40:allf=t", "-b:v", "6000k",
                                    str(site / "heavy.mp4")], check=True)

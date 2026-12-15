@@ -306,7 +306,7 @@ class BrowserActivity : Activity() {
     }
 
     private companion object {
-        val VIDEO_FILE = Regex("""\.(m3u8|mpd|mp4|webm|m4v|mkv)$""", RegexOption.IGNORE_CASE)
+        val VIDEO_FILE = Regex("""\.(m3u8|mpd|mp4|webm|m4v|mkv|mp3|m4a|aac|ogg|opus|wav|flac)$""", RegexOption.IGNORE_CASE)
         // Sites the downloader reads best from the page's own link.
         val KNOWN = listOf("youtube.com", "youtu.be", "facebook.com", "instagram.com", "tiktok.com",
             "twitter.com", "x.com", "vimeo.com", "dailymotion.com", "reddit.com", "twitch.tv")
@@ -358,7 +358,9 @@ class BrowserActivity : Activity() {
     .sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)[0];
   setInterval(() => {
     const video = largest('video');
+    const playing = [...document.querySelectorAll('audio')].find(a => !a.paused && a.currentSrc);
     if (video) say({ video: true, stream: video.element.currentSrc || '' });
+    else if (playing) say({ video: true, stream: playing.currentSrc });
     if (window === top) {
       const target = video || largest('iframe');
       if (target) say({ box: [target.box.right, target.box.top, innerWidth] });
