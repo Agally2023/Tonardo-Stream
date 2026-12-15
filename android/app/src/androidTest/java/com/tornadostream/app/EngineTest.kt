@@ -19,7 +19,12 @@ class EngineTest {
         val engine = Engine(context)
         engine.init()
         var converted = 0
-        val result = engine.download("$site/$source", quality, folder, {}, { converted = it })
+        var size = 0L
+        var exact = false
+        val result = engine.download(Source("$site/$source"), quality, folder, {}, { converted = it },
+            { size = it.total; exact = it.exact })
+        assertTrue("size before download", size > 1000)
+        assertTrue("size is exact", exact)
         assertEquals("", result.note)
         assertEquals(1, result.files.size)
         assertEquals(extension, result.files[0].extension)
@@ -29,7 +34,20 @@ class EngineTest {
 
     @Test fun mergesSeparateVideoAndAudio() = check("split.mpd", "best", "mp4")
 
+    @Test fun makesTheFileSmaller() {
+        val folder = File(context.cacheDir, "test-${System.nanoTime()}")
+        val engine = Engine(context)
+        engine.init()
+        var size = 0L
+        val result = engine.download(Source("$site/heavy.mp4"), "smallest", folder, {}, {},
+            { size = it.total })
+        assertEquals("", result.note)
+        assertTrue("$size became ${result.files[0].length()}", result.files[0].length() < size / 2)
+    }
+
     @Test fun makesMp3() = check("sample.mp4", "audio", "mp3")
 
     @Test fun repairsStreams() = check("index.m3u8", "best", "mp4")
+
+    @Test fun readsStreamsDisguisedAsText() = check("list.txt", "best", "mp4")
 }

@@ -33,10 +33,14 @@ and open the signed `.xpi` it gives back in Firefox.
 
 ## Android
 1. Open `TornadoStream.apk` on the phone and allow installing from that source.
-2. In your browser or video app, tap **Share** and pick **Tornado Stream**, then **Download**.
+2. Tap **Browse to a video**. Open the site, play the video, and tap the green honeycomb that
+   hovers over it. You can drag it out of the way.
+3. Or in another browser or video app, tap **Share**, pick **Tornado Stream**, then **Download**.
 
-Phone browsers such as Chrome do not take extensions, so Share does that job.
-Files are saved to `Download/TornadoStream`. The Android app has no sign-in or history.
+The honeycomb hovers only inside Tornado Stream's own browser: Android does not let one app see
+which video another app is showing. The app shows the file size, speed and time left.
+Files are saved to `Download/TornadoStream`. Keep free space of twice the video's size.
+The Android app has no sign-in or history.
 To install a newer build, uninstall the old one first.
 
 ## Run from source
@@ -44,10 +48,10 @@ Install Python, ffmpeg, Deno and aria2, then double-click `start.bat` or run
 `pip install -U -r requirements.txt && python video_downloader.py`.
 
 ## Updating
-On Windows, open the app's **Update** tab and click **Download and install**. It installs without
+On Windows, open **Options** and click **Check for updates**, then **Download and install**. It installs without
 questions, restarts, and refreshes the extension, including a copy you unzipped into Documents,
 Desktop or Downloads. The extension then reloads itself; refresh video pages that were open.
-On Android the tab updates the downloader engine; a new app version still has to be installed.
+On Android the Update tab updates the downloader engine; a new app version still has to be installed.
 
 Merging a pull request into `main` publishes a release when the version in `updater.py` is new.
 Raise it, and the matching numbers in the extension, installer and Android app (the test checks).
@@ -58,8 +62,19 @@ Raise it, and the matching numbers in the extension, installer and Android app (
 - Click the extension icon to choose the quality, or to download a video stream it detected
   on the page (MP4, HLS, DASH). Play the video first. The number on the icon counts them.
 
-Each download from the browser opens its own window with size, speed, time left, **Cancel** and
-**Open folder**. If it fails, **Copy report** gives the details to send when asking for help.
+The app lists every download with its size, status, time left and speed. Select one to **Stop**,
+**Resume** or **Delete** it, or use **Add URL** to paste a link. Double-click a download, or start
+one from the browser, to see its own window. If it fails, **Copy report** gives the details to send
+when asking for help.
+
+**Smaller files.** Pick a "smaller file" choice when downloading, or select a finished video in the
+Windows app and click **Make Smaller** (the original is kept). A two-hour film comes to about
+2.4 GB at 1080p, 1.2 GB at 720p or 600 MB at 480p. Lower sizes lose some picture detail. A long
+film takes a while to convert, especially on a phone. Videos that are already small are left alone.
+
+The size is measured before downloading starts. It is exact when the site states it, and marked
+"about" for long streams, which are measured from a sample of their pieces. Time left follows the
+speed of the last 20 seconds.
 
 Files are saved to `Downloads/TornadoStream`.
 

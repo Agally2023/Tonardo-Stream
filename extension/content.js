@@ -1,7 +1,8 @@
 // A green honeycomb floats on the active video. Clicking it offers the download choices.
 (() => {
   const QUALITIES = [['best', 'Best quality'], ['1080', 'Up to 1080p'], ['720', 'Up to 720p'],
-    ['480', 'Up to 480p'], ['audio', 'Audio only (MP3)']];
+    ['480', 'Up to 480p'], ['compact', 'Smaller file, 1080p'], ['small', 'Small file, 720p'],
+    ['smallest', 'Smallest file, 480p'], ['audio', 'Audio only (MP3)']];
 
   // A shadow root keeps the page's styles away from the button.
   const host = document.createElement('tornado-stream'); // own tag, so page styles miss it
@@ -136,7 +137,7 @@
       let job;
       try { job = await chrome.runtime.sendMessage({ type: 'status', id }); }
       catch { job = { error: 'Reload this page and try again' }; }
-      say(job.error || (job.done && !job.message.startsWith('Failed') ? '✔ Saved' : job.message));
+      say(job.error || (job.done && job.state === 'Complete' ? '✔ Saved' : job.message));
       if (!job.done && !job.error) return;
       clearInterval(timer);
       finish(note.textContent);

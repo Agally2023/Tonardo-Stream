@@ -5,6 +5,19 @@ import subprocess
 from pathlib import Path
 
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no console flashes on Windows
+# Choices that make the file smaller: (most lines of picture, video kbit/s, audio kbit/s).
+SMALLER = {"compact": (1080, 2500, 128), "small": (720, 1200, 96), "smallest": (480, 600, 64)}
+
+
+class Stopped(Exception):
+    pass
+
+
+def smaller_size(level, seconds, source_bytes):
+    """About how big the smaller file will be, or 0 if shrinking would gain little."""
+    _, video, audio = SMALLER[level]
+    target = (video + audio) * 125 * (seconds or 0)
+    return int(target) if target and source_bytes > target * 1.25 else 0
 
 
 def probe(path):
@@ -17,7 +30,7 @@ def probe(path):
     return video, "Audio:" in text, seconds
 
 
-def ffmpeg(args, output, seconds, progress):
+def ffmpeg(args, output, seconds, progress, stopped=lambda: False):
     command = ["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-nostats",
                "-progress", "pipe:1", *args, str(output)]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -29,10 +42,28 @@ def ffmpeg(args, output, seconds, progress):
     ok = run.returncode == 0 and output.exists()
     if not ok:
         output.unlink(missing_ok=True)
+        if stopped():
+            raise Stopped("Stopped")
     return ok
 
 
-def finish(parts, name, quality, folder, progress):
+def shrink(video, audio, level, output, seconds, progress, stopped=lambda: False):
+    """Encode again at a lower bit rate. H.264 and AAC play on every phone and computer."""
+    height, rate, sound = SMALLER[level]
+    short = f"trunc(min({height},{{}})/2)*2"  # the shorter side, so tall videos work too
+    scale = (f"scale='if(gt(iw,ih),-2,{short.format('iw')})':"
+             f"'if(gt(iw,ih),{short.format('ih')},-2)'")
+    args = ["-i", str(video)]
+    if audio:
+        args += ["-i", str(audio)]
+    args += ["-map", "0:v:0", "-map", "1:a:0" if audio else "0:a:0?", "-vf", scale,
+             "-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{rate}k",
+             "-maxrate", f"{rate * 3 // 2}k", "-bufsize", f"{rate * 3}k", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", f"{sound}k", "-ac", "2", "-movflags", "+faststart"]
+    return ffmpeg(args, output, seconds, progress, stopped)
+
+
+def finish(parts, name, quality, folder, progress, stopped=lambda: False):
     """Make "name.ext" in folder. Returns (files, note); downloads are never thrown away."""
     info = {p: probe(p) for p in parts}
     seconds = max((i[2] for i in info.values()), default=0)
@@ -45,19 +76,29 @@ def finish(parts, name, quality, folder, progress):
                 return [keep(source, folder, name)], ""
             out = free(folder, name, ".mp3")
             if ffmpeg(["-i", str(source), "-vn", "-c:a", "libmp3lame", "-q:a", "2"],
-                      out, seconds, progress):
+                      out, seconds, progress, stopped):
                 return [out], ""
     elif video:
+        why = ""
+        if quality in SMALLER:
+            size = sum(p.stat().st_size for p in (video, audio) if p)
+            if smaller_size(quality, seconds, size) or not seconds:
+                out = free(folder, name, ".mp4")
+                if shrink(video, audio, quality, out, seconds, progress, stopped):
+                    return [out], ""
+                why = " (could not make it smaller, so the original was kept)"
+            else:
+                why = " (already small, so it was not encoded again)"
         if not audio and video.suffix == ".mp4" and not is_transport_stream(video):
-            return [keep(video, folder, name)], ""
+            return [keep(video, folder, name)], why
         args = ["-i", str(video)]
         if audio:
             args += ["-i", str(audio), "-map", "0:v:0", "-map", "1:a:0"]
         # Copying is fast and lossless. MKV accepts codecs that MP4 does not.
         for ext, extra in ((".mp4", ["-movflags", "+faststart"]), (".mkv", [])):
             out = free(folder, name, ext)
-            if ffmpeg([*args, "-c", "copy", *extra], out, seconds, progress):
-                return [out], ""
+            if ffmpeg([*args, "-c", "copy", *extra], out, seconds, progress, stopped):
+                return [out], why
     kept = [keep(p, folder, name) for p in parts]
     return kept, " (could not convert, so the downloaded file was kept as it is)"
 
