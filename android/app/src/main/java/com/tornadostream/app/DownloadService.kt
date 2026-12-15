@@ -101,16 +101,18 @@ class DownloadService : Service() {
         val size = (if (stats.exact) "" else "about ") + Sizing.readable(stats.total)
         if (stats.got == 0L) return "File size $size"
         var text = "${Sizing.readable(stats.got)} of $size • ${Sizing.readable(stats.rate)}/s"
-        stats.left?.let { left ->
-            val time = when {
-                left >= 3600 -> "${left / 3600} h ${left % 3600 / 60} min"
-                left >= 60 -> "${left / 60} min ${left % 60} s"
-                else -> "$left s"
-            }
-            val done = DateFormat.getTimeFormat(this).format(Date(System.currentTimeMillis() + left * 1000))
-            text += "\n$time left (finishes about $done)"
-        }
+        stats.left?.let { text += "\n" + timeLeft(it) }
         return text
+    }
+
+    private fun timeLeft(left: Long): String {
+        val time = when {
+            left >= 3600 -> "${left / 3600} h ${left % 3600 / 60} min"
+            left >= 60 -> "${left / 60} min ${left % 60} s"
+            else -> "$left s"
+        }
+        val done = DateFormat.getTimeFormat(this).format(Date(System.currentTimeMillis() + left * 1000))
+        return "$time left (finishes about $done)"
     }
 
     private fun download(source: Source, quality: String) {
@@ -128,9 +130,18 @@ class DownloadService : Service() {
             }
             Status.set("Reading the video and its size...")
             var shown = 0L
+            var converting = 0L // when conversion began
             val result = engine.download(source, quality, folder,
                 { Status.set("Downloading $it%", it) },
-                { Status.set("Converting $it%", convert = it) },
+                { percent ->
+                    // Making a long video smaller takes a while, so say how long.
+                    val now = System.currentTimeMillis()
+                    if (converting == 0L) converting = now
+                    val spent = (now - converting) / 1000
+                    Status.details = if (percent in 2..99 && spent > 3)
+                        timeLeft(spent * (100 - percent) / percent) else ""
+                    Status.set("Converting $percent%", convert = percent)
+                },
                 { stats ->
                     Status.details = describe(stats)
                     Status.set(Status.message)

@@ -70,6 +70,7 @@ async function tick(){
   $('url').textContent=$('page').textContent=job.page; $('name').textContent=job.title||job.page;
   $('state').textContent=job.state==='Downloading'&&job.done_bytes?'Receiving data...':job.state==='Failed'?job.message:job.message;
   $('size').textContent=job.total_bytes?(job.exact?'':'about ')+size(job.total_bytes):'Measuring...';
+  if(job.final_bytes&&!job.done)$('size').textContent+=', smaller copy about '+size(job.final_bytes);
   $('got').textContent=job.done_bytes?size(job.done_bytes)+'  ( '+percent.toFixed(2)+' % )':'-';
   $('rate').textContent=job.speed&&!job.done?size(job.speed)+'/sec':'-';
   $('left').textContent=!job.done&&job.left!=null?time(job.left)+'  (finishes about '+clock(job.finish_at)+')':'-';

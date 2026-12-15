@@ -34,6 +34,17 @@ class EngineTest {
 
     @Test fun mergesSeparateVideoAndAudio() = check("split.mpd", "best", "mp4")
 
+    @Test fun makesTheFileSmaller() {
+        val folder = File(context.cacheDir, "test-${System.nanoTime()}")
+        val engine = Engine(context)
+        engine.init()
+        var size = 0L
+        val result = engine.download(Source("$site/heavy.mp4"), "smallest", folder, {}, {},
+            { size = it.total })
+        assertEquals("", result.note)
+        assertTrue("$size became ${result.files[0].length()}", result.files[0].length() < size / 2)
+    }
+
     @Test fun makesMp3() = check("sample.mp4", "audio", "mp3")
 
     @Test fun repairsStreams() = check("index.m3u8", "best", "mp4")

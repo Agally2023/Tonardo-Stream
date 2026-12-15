@@ -32,6 +32,7 @@ PAGE = """<!doctype html><meta charset="utf-8">
  <button id="resume" disabled><span>▶️</span>Resume</button>
  <button id="stop" disabled><span>⏹️</span>Stop</button>
  <button id="stopall"><span>🛑</span>Stop All</button>
+ <button id="shrink" disabled><span>🗜️</span>Make Smaller</button>
  <button id="delete" disabled><span>🗑️</span>Delete</button>
  <button id="clear"><span>🧹</span>Delete Completed</button>
  <button id="folder"><span>📂</span>Open Folder</button>
@@ -53,8 +54,21 @@ PAGE = """<!doctype html><meta charset="utf-8">
  <select id="q">
   <option value="best">Best quality</option><option value="1080">Up to 1080p</option>
   <option value="720">Up to 720p</option><option value="480">Up to 480p</option>
+  <option value="compact">Smaller file, 1080p (about 1.2 GB per hour)</option>
+  <option value="small">Small file, 720p (about 600 MB per hour)</option>
+  <option value="smallest">Smallest file, 480p (about 300 MB per hour)</option>
   <option value="audio">Audio only</option></select>
  <button id="go">Start Download</button><button onclick="addbox.close()">Cancel</button>
+</dialog>
+<dialog id="shrinkbox">
+ <b>Make a smaller copy</b>
+ <div id="shrinkname"></div>
+ <select id="level">
+  <option value="compact">1080p (about 1.2 GB per hour of video)</option>
+  <option value="small" selected>720p (about 600 MB per hour of video)</option>
+  <option value="smallest">480p (about 300 MB per hour of video)</option></select>
+ <p>The original is kept. A long movie can take a while to convert.</p>
+ <button id="doshrink">Start</button><button onclick="shrinkbox.close()">Cancel</button>
 </dialog>
 <dialog id="optbox">
  <fieldset><legend>Browser button</legend>
@@ -104,6 +118,7 @@ function draw(){
     return tr}));
   const j=current();
   $('resume').disabled=!j||!j.done||j.state==='Complete'; $('stop').disabled=!j||j.done; $('delete').disabled=!j;
+  $('shrink').disabled=!j||j.state!=='Complete'||j.quality==='audio'||!j.file;
 }
 async function refresh(){
   try{list=(await (await fetch('/downloads.json')).json()).downloads}catch{return}
@@ -117,6 +132,9 @@ $('go').onclick=async()=>{
   if(d.error){alert(d.error);return}
   $('url').value=''; $('addbox').close(); selected=d.id; refresh(); post('/open-dialog',{id:d.id});
 };
+$('shrink').onclick=()=>{const j=current(); if(!j)return;
+  $('shrinkname').textContent=(j.title||j.page)+' is '+size(j.total_bytes); $('shrinkbox').showModal()};
+$('doshrink').onclick=()=>{$('shrinkbox').close(); act($('level').value)};
 $('resume').onclick=()=>act('resume'); $('stop').onclick=()=>act('stop');
 $('delete').onclick=()=>{const j=current(); if(j&&confirm('Remove "'+(j.title||j.page)+'" from the list? Unfinished data is deleted. A finished file is kept.'))act('delete')};
 $('stopall').onclick=()=>act('stopall',''); $('clear').onclick=()=>act('clear','');

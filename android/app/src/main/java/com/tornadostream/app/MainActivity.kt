@@ -24,7 +24,10 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private val qualities = listOf(
         "Best quality" to "best", "Up to 1080p" to "1080", "Up to 720p" to "720",
-        "Up to 480p" to "480", "Audio only" to "audio"
+        "Up to 480p" to "480",
+        "Smaller file, 1080p (about 1.2 GB per hour)" to "compact",
+        "Small file, 720p (about 600 MB per hour)" to "small",
+        "Smallest file, 480p (about 300 MB per hour)" to "smallest", "Audio only" to "audio"
     )
     private lateinit var link: EditText
 

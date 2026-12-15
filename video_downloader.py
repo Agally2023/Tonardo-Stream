@@ -131,7 +131,8 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
     select = dict(options(headers, cookies, turbo),
                   format="bestaudio/best" if quality == "audio" else "bv*+ba/b")
     if quality not in ("best", "audio"):
-        select["format_sort"] = [f"res:{quality}"]
+        height = convert.SMALLER[quality][0] if quality in convert.SMALLER else quality
+        select["format_sort"] = [f"res:{height}"]
     with yt_dlp.YoutubeDL(select) as ydl:
         info = ydl.extract_info(url, download=False)
         if "entries" in info:
@@ -147,6 +148,8 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
         sizes, exact = sizing.measure(ydl, chosen, info.get("duration"))
     ids = [f["format_id"] for f in chosen]
     job.update(total_bytes=sum(sizes), exact=exact)
+    if quality in convert.SMALLER:
+        job["final_bytes"] = convert.smaller_size(quality, info.get("duration"), sum(sizes))
     check_space(sum(sizes), len(ids))
     # A bare stream is usually called "master" or "index", so prefer the page title.
     name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title else
@@ -257,7 +260,7 @@ def cookie_file(cookies, path):
 def new_job(url, quality, headers, title, fallbacks, cookies):
     return {"title": title, "page": url, "quality": quality, "streams": len(fallbacks),
             "version": updater.VERSION, "log": [], "download": 0, "convert": 0, "done_bytes": 0,
-            "total_bytes": 0, "exact": False, "speed": 0, "left": None, "parts": "", "file": "",
+            "total_bytes": 0, "final_bytes": 0, "source": "", "exact": False, "speed": 0, "left": None, "parts": "", "file": "",
             "message": "Starting...", "state": "Downloading", "done": False,
             "added": time.time(), "tried": time.time(), "_headers": headers, "_fallbacks": fallbacks,
             "_cookies": cookies, "_attempt": 0, "_cancel": False, "_procs": [], "_running": False}
@@ -300,12 +303,59 @@ def control(job_id, action):
         cancel(job)
     elif job and action == "resume" and job["done"] and job["state"] != "Complete":
         start(job_id)
+    elif job and action in convert.SMALLER and can_shrink(job):
+        # A new entry, so the original stays in the list and on disk.
+        new_id = uuid.uuid4().hex
+        JOBS[new_id] = new_job(job["page"], action, job["_headers"],
+                               f"{job['title']} (smaller)", [], [])
+        JOBS[new_id]["source"] = job["file"]
+        start(new_id)
     elif job and action == "delete":
         cancel(job)
         del JOBS[job_id]
         if not job["_running"]:
             library.discard(work_folder(job_id))
     library.save(JOBS)
+
+
+def can_shrink(job):
+    return (FFMPEG and job["state"] == "Complete" and job["quality"] != "audio"
+            and bool(job.get("file")) and Path(job["file"]).is_file())
+
+
+def converting(job):
+    """A progress callback that also says how long the conversion still needs."""
+    began = time.monotonic()
+
+    def progress(percent):
+        spent = time.monotonic() - began
+        left = int(spent * (100 - percent) / percent) if percent > 1 and spent > 3 else None
+        job.update(convert=percent, message=f"Converting {percent:.0f}%", left=left)
+    return progress
+
+
+def run_shrink(job, root):
+    """Make a smaller copy of a finished video."""
+    source, level = Path(job["source"]), job["quality"]
+    if not source.is_file():
+        raise RuntimeError("The original file is no longer there.")
+    seconds = convert.probe(source)[2]
+    estimate = convert.smaller_size(level, seconds, source.stat().st_size)
+    if not estimate:
+        raise RuntimeError("This video is already small, so shrinking it would gain little.")
+    check_space(estimate, 1)
+    job.update(state="Converting", message="Converting...", download=100,
+               total_bytes=estimate, final_bytes=estimate, done_bytes=0)
+    out = root / "smaller.mp4"
+    if not convert.shrink(source, None, level, out, seconds, converting(job),
+                          lambda: job["_cancel"]):
+        raise RuntimeError("The video could not be converted.")
+    target = convert.free(OUT, f"{source.stem} ({level})", ".mp4")
+    shutil.move(out, target)
+    size = target.stat().st_size
+    job.update(state="Complete", done=True, convert=100, file=str(target), exact=True,
+               done_bytes=size, total_bytes=size, final_bytes=0,
+               message=f"Saved in {OUT}. The original was kept.")
 
 
 def note(job, source, way, error):
@@ -323,6 +373,10 @@ def run(job_id):
     error = ""
     try:
         root.mkdir(parents=True, exist_ok=True)
+        if job.get("source"):
+            run_shrink(job, root)
+            library.discard(root)
+            return
         url, quality, headers, title = job["page"], job["quality"], job["_headers"], job["title"]
         jar = cookie_file(job["_cookies"], root / "cookies.txt") if job["_cookies"] else None
         # The page first, then the video streams the browser saw on it.
@@ -380,7 +434,10 @@ def run(job_id):
         else:
             job.update(message=f"Failed: {error}", state="Failed", done=True)
     except Exception as e:
-        job.update(message=f"Failed: {explain(e)}", state="Failed", done=True)
+        if job["_cancel"]:
+            job.update(message="Stopped", state="Stopped", done=True)
+        else:
+            job.update(message=f"Failed: {explain(e)}", state="Failed", done=True)
     finally:
         (root / "cookies.txt").unlink(missing_ok=True)
         job.update(speed=0, left=None, _running=False)
@@ -392,17 +449,16 @@ def run(job_id):
 def convert_stage(parts, name, quality, job, url):
     job.update(download=100, message="Converting...", state="Converting", speed=0, left=None)
 
-    def progress(percent):
-        job.update(convert=percent, message=f"Converting {percent:.0f}%")
-
     if FFMPEG:
-        files, note = convert.finish(parts, name, quality, OUT, progress)
+        files, note = convert.finish(parts, name, quality, OUT, converting(job),
+                                     lambda: job["_cancel"])
     else:
         files = [convert.keep(p, OUT, name) for p in parts]
         note = " (ffmpeg is missing, so nothing was converted)"
     size = files[0].stat().st_size
     job.update(convert=100, message=f"Saved in {OUT}{note}", file=str(files[0]),
-               done_bytes=size, total_bytes=size, exact=True)
+               done_bytes=size, total_bytes=size, exact=True,
+               final_bytes=0, left=None)
     if cloud.ENABLED:
         try:
             cloud.add(url, job["title"], quality)
@@ -579,7 +635,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             url, quality = data["url"], data["quality"]
             assert urlparse(url).scheme in ("http", "https")
-            assert quality in ("best", "1080", "720", "480", "audio")
+            assert quality in ("best", "1080", "720", "480", "audio", *convert.SMALLER)
             fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:4]
             cookies = [c for c in data.get("cookies", []) if isinstance(c, dict)]
         except Exception:

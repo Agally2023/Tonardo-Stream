@@ -8,7 +8,7 @@ from pathlib import Path
 
 # Cookies are deliberately left out: they are never written to the list.
 KEEP = ("title", "page", "quality", "streams", "version", "log", "download", "convert", "done_bytes",
-        "total_bytes", "exact", "message", "done", "state", "added", "tried", "file", "_headers",
+        "total_bytes", "final_bytes", "source", "exact", "message", "done", "state", "added", "tried", "file", "_headers",
         "_fallbacks", "_attempt")
 LOCK = threading.Lock()
 

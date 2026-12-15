@@ -1,7 +1,8 @@
 // A green honeycomb floats on the active video. Clicking it offers the download choices.
 (() => {
   const QUALITIES = [['best', 'Best quality'], ['1080', 'Up to 1080p'], ['720', 'Up to 720p'],
-    ['480', 'Up to 480p'], ['audio', 'Audio only (MP3)']];
+    ['480', 'Up to 480p'], ['compact', 'Smaller file, 1080p'], ['small', 'Small file, 720p'],
+    ['smallest', 'Smallest file, 480p'], ['audio', 'Audio only (MP3)']];
 
   // A shadow root keeps the page's styles away from the button.
   const host = document.createElement('tornado-stream'); // own tag, so page styles miss it

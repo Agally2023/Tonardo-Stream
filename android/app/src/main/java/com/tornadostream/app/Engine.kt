@@ -22,6 +22,20 @@ class Stats(val got: Long, val total: Long, val exact: Boolean, val rate: Long, 
 
 class NoSpace(message: String) : Exception(message)
 
+/** Choices that make the file smaller. The same figures as convert.py in the computer app. */
+class Level(val height: Int, val video: Int, val audio: Int) { // kbit/s
+    /** About how big the smaller file will be, or 0 if shrinking would gain little. */
+    fun size(seconds: Double, sourceBytes: Long): Long {
+        val target = ((video + audio) * 125 * seconds).toLong()
+        return if (target > 0 && sourceBytes > target * 1.25) target else 0
+    }
+
+    companion object {
+        val ALL = mapOf("compact" to Level(1080, 2500, 128), "small" to Level(720, 1200, 96),
+            "smallest" to Level(480, 600, 64))
+    }
+}
+
 /** Stage 1 downloads the video and audio as they are. Stage 2 converts them. */
 class Engine(private val context: Context) {
     fun init() {
@@ -63,7 +77,9 @@ class Engine(private val context: Context) {
             source.referer?.let { addOption("--add-header", "Referer:$it") }
             source.agent?.let { addOption("--user-agent", it) }
             cookies?.let { addOption("--cookies", it.absolutePath) }
-            if (quality != "best" && quality != "audio") addOption("-S", "res:$quality")
+            if (quality != "best" && quality != "audio") {
+                addOption("-S", "res:${Level.ALL[quality]?.height ?: quality}")
+            }
         }
 
     /** Bytes really written, even when turbo has reserved gaps in a file. */
@@ -179,6 +195,22 @@ class Engine(private val context: Context) {
         return ok
     }
 
+    /** Encodes again at a lower bit rate. H.264 and AAC play on every phone and computer. */
+    private fun shrink(video: File, audio: File?, level: Level): List<String> {
+        // The shorter side is limited, so tall videos work too.
+        val h = level.height
+        val scale = "scale='if(gt(iw,ih),-2,trunc(min($h,iw)/2)*2)':" +
+            "'if(gt(iw,ih),trunc(min($h,ih)/2)*2,-2)'"
+        val args = mutableListOf("-i", video.absolutePath)
+        if (audio != null) args += listOf("-i", audio.absolutePath)
+        args += listOf("-map", "0:v:0", "-map", if (audio != null) "1:a:0" else "0:a:0?", "-vf", scale,
+            "-c:v", "libx264", "-preset", "veryfast", "-b:v", "${level.video}k",
+            "-maxrate", "${level.video * 3 / 2}k", "-bufsize", "${level.video * 3}k",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "${level.audio}k", "-ac", "2",
+            "-movflags", "+faststart")
+        return args
+    }
+
     /** A conversion that fails never loses the download: the parts are kept instead. */
     private fun convert(parts: List<File>, name: String, quality: String, folder: File,
                         onConvert: (Int) -> Unit): Result {
@@ -199,6 +231,21 @@ class Engine(private val context: Context) {
                     }
                 }
             } else if (video != null) {
+                var why = ""
+                val level = Level.ALL[quality]
+                if (level != null) {
+                    val size = listOfNotNull(video, audio).sumOf { it.length() }
+                    if (level.size(seconds, size) > 0 || seconds == 0.0) {
+                        val out = File(folder, "$name.mp4")
+                        if (run(shrink(video, audio, level), out, seconds, onConvert)) {
+                            parts.forEach { it.delete() }
+                            return Result(listOf(out), "")
+                        }
+                        why = " (could not make it smaller, so the original was kept)"
+                    } else {
+                        why = " (already small, so it was not encoded again)"
+                    }
+                }
                 val args = mutableListOf("-i", video.absolutePath)
                 if (audio != null) args += listOf("-i", audio.absolutePath, "-map", "0:v:0", "-map", "1:a:0")
                 // Copying is fast and lossless. MKV accepts codecs that MP4 does not.
@@ -207,7 +254,7 @@ class Engine(private val context: Context) {
                     val faststart = if (ext == "mp4") listOf("-movflags", "+faststart") else emptyList()
                     if (run(args + listOf("-c", "copy") + faststart, out, seconds, onConvert)) {
                         parts.forEach { it.delete() }
-                        return Result(listOf(out), "")
+                        return Result(listOf(out), why)
                     }
                 }
             }

@@ -109,6 +109,8 @@ jobs:
           mkdir site && cd site
           make() { ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine -t 4 -pix_fmt yuv420p "$@"; }
           make sample.mp4
+          # Grainy and needlessly large, for the test that makes a file smaller.
+          make -vf noise=alls=40:allf=t -b:v 6000k heavy.mp4
           make -f hls -hls_time 1 -hls_list_size 0 index.m3u8
           make -f dash split.mpd
           # A movie-site style page: a video, and a player frame that loads a disguised playlist.

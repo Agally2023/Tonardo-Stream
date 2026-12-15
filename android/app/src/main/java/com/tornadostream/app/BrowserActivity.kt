@@ -248,8 +248,10 @@ class BrowserActivity : Activity() {
     }
 
     private fun quality(url: String, page: String) {
-        val names = arrayOf("Best quality", "Up to 1080p", "Up to 720p", "Up to 480p", "Audio only")
-        val values = arrayOf("best", "1080", "720", "480", "audio")
+        val names = arrayOf("Best quality", "Up to 1080p", "Up to 720p", "Up to 480p",
+            "Smaller file, 1080p (1.2 GB per hour)", "Small file, 720p (600 MB per hour)",
+            "Smallest file, 480p (300 MB per hour)", "Audio only")
+        val values = arrayOf("best", "1080", "720", "480", "compact", "small", "smallest", "audio")
         AlertDialog.Builder(this).setTitle("Quality").setItems(names) { _, i ->
             val stream = url != page
             startForegroundService(Intent(this, DownloadService::class.java)

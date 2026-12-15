@@ -67,6 +67,11 @@ The app lists every download with its size, status, time left and speed. Select 
 one from the browser, to see its own window. If it fails, **Copy report** gives the details to send
 when asking for help.
 
+**Smaller files.** Pick a "smaller file" choice when downloading, or select a finished video in the
+Windows app and click **Make Smaller** (the original is kept). A two-hour film comes to about
+2.4 GB at 1080p, 1.2 GB at 720p or 600 MB at 480p. Lower sizes lose some picture detail. A long
+film takes a while to convert, especially on a phone. Videos that are already small are left alone.
+
 The size is measured before downloading starts. It is exact when the site states it, and marked
 "about" for long streams, which are measured from a sample of their pieces. Time left follows the
 speed of the last 20 seconds.

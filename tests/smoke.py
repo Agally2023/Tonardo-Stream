@@ -150,6 +150,24 @@ def main():
             download({"url": base + "/nothing.html", "quality": "best", "title": "fallback",
                       "fallbacks": [{"url": base + "/index.m3u8"}],
                       "cookies": [{"domain": "127.0.0.1", "name": "a", "value": "b"}]})
+            # Making smaller: while downloading, and afterwards without touching the original.
+            subprocess.run(make + ["-vf", "noise=alls=40:allf=t", "-b:v", "6000k",
+                                   str(site / "heavy.mp4")], check=True)
+            heavy = (site / "heavy.mp4").stat().st_size
+            job = download({"url": base + "/heavy.mp4", "quality": "smallest"})
+            assert Path(job["file"]).stat().st_size < heavy / 2, (job, heavy)
+            job = download({"url": base + "/heavy.mp4", "quality": "best", "title": "keep me"})
+            original = Path(job["file"])
+            get("/control", {"id": job["id"], "action": "smallest"})
+            for _ in range(60):
+                copies = [j for j in json.loads(get("/downloads.json"))["downloads"]
+                          if j["source"] == str(original)]
+                if copies and copies[0]["done"]:
+                    break
+                time.sleep(1)
+            assert copies and copies[0]["state"] == "Complete", copies
+            assert original.stat().st_size == heavy, "the original changed"
+            assert Path(copies[0]["file"]).stat().st_size < heavy / 2, (copies, heavy)
             # A broadcast that has not ended must say so instead of recording for ever.
             playlist = (site / "index.m3u8").read_text().replace("#EXT-X-ENDLIST", "")
             (site / "live.m3u8").write_text(playlist)
