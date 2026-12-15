@@ -3,6 +3,7 @@ package com.tornadostream.app
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
@@ -28,6 +29,14 @@ object Status {
     @Volatile var download = 0
     @Volatile var convert = 0
     @Volatile var details = "" // size, speed and time left
+    @Volatile var stop = false
+    @Volatile var process: String? = null
+    @Volatile var busy = false
+
+    fun cancel() {
+        stop = true
+        process?.let { runCatching { YoutubeDL.getInstance().destroyProcessById(it) } }
+    }
     @Volatile var listener: (() -> Unit)? = null
 
     fun set(message: String, download: Int = this.download, convert: Int = this.convert) {
@@ -87,11 +96,15 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    // Tapping the notification opens the download window.
     private fun notification(text: String) = Notification.Builder(this, "downloads")
         .setSmallIcon(R.drawable.icon)
         .setContentTitle("Tornado Stream")
         .setContentText(text)
         .setOnlyAlertOnce(true)
+        .setProgress(100, Status.download, Status.download == 0 && Status.busy)
+        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, ProgressActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE))
         .build()
 
     private fun describe(stats: Stats): String {
@@ -119,6 +132,8 @@ class DownloadService : Service() {
         val folder = File(filesDir, "work/" + UUID.randomUUID())
         try {
             Status.details = ""
+            Status.stop = false
+            Status.busy = true
             Status.set("Preparing...", 0, 0)
             val engine = Engine(applicationContext)
             engine.init()
@@ -157,10 +172,12 @@ class DownloadService : Service() {
             Status.set("Saved in Download/TornadoStream" + result.note)
         } catch (e: Exception) {
             val error = e.message ?: e.javaClass.simpleName
-            Status.set("Failed: " + if ("Unsupported URL" in error)
+            Status.details = ""
+            if (Status.stop) Status.set("Stopped") else Status.set("Failed: " + if ("Unsupported URL" in error)
                 "This page cannot be read from its link. Try the link of the video itself."
                 else error.trim().takeLast(300))
         } finally {
+            Status.busy = false
             folder.deleteRecursively()
         }
     }

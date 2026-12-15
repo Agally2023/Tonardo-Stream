@@ -261,7 +261,7 @@ class BrowserActivity : Activity() {
                 .putExtra("referer", if (stream) page else null)
                 .putExtra("title", if (stream) web.title else null)
                 .putExtra("cookies", cookies(listOf(url, page))))
-            Toast.makeText(this, "Download started", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, ProgressActivity::class.java))
         }.show()
     }
 
@@ -276,6 +276,12 @@ class BrowserActivity : Activity() {
             }
         }
         return if (lines.isEmpty()) null else "# Netscape HTTP Cookie File\n" + lines.joinToString("\n") + "\n"
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Status.listener = listener // the download window takes it while open
+        listener?.invoke()
     }
 
     @Deprecated("Deprecated in Java")

@@ -61,6 +61,7 @@ class MainActivity : Activity() {
                         Intent(this@MainActivity, DownloadService::class.java)
                             .putExtra("url", url)
                             .putExtra("quality", qualities[quality.selectedItemPosition].second))
+                    startActivity(Intent(this@MainActivity, ProgressActivity::class.java))
                     link.text.clear()
                 }
             }
