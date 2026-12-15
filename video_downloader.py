@@ -44,6 +44,7 @@ try:
 except ImportError:
     raise SystemExit('yt-dlp is missing. Run: pip install -U "yt-dlp[default]"')
 
+import choices
 import cloud
 import convert
 import dialog
@@ -104,6 +105,8 @@ def options(headers, cookies, turbo):
         "socket_timeout": 30,
         "retries": 20,
         "fragment_retries": 20,
+        # Windows may keep a big file busy for a moment (a scanner, a sync program).
+        "file_access_retries": 30,
     }
     if cookies:
         opts["cookiefile"] = str(cookies)
@@ -150,7 +153,7 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
     job.update(total_bytes=sum(sizes), exact=exact)
     if quality in convert.SMALLER:
         job["final_bytes"] = convert.smaller_size(quality, info.get("duration"), sum(sizes))
-    check_space(sum(sizes), len(ids))
+    check_space(convert.space_needed(chosen, sum(sizes), quality, job.get("final_bytes", 0)))
     # A bare stream is usually called "master" or "index", so prefer the page title.
     name = (f"{title} [{hashlib.sha1(url.encode()).hexdigest()[:8]}]" if title else
             clean_title(f"{info.get('title') or 'video'}") + f" [{clean_title(str(info.get('id')))[:20]}]")
@@ -202,7 +205,7 @@ def fetch(url, quality, job, headers, title, cookies, work, turbo):
             show(got, of_part)
 
     get = dict(options(headers, cookies, turbo), format=",".join(ids),
-               outtmpl=str(work / "part.%(format_id)s.%(ext)s"), progress_hooks=[progress])
+               outtmpl=str(work / "part.%(format_id).40s.%(ext)s"), progress_hooks=[progress])
     stop = threading.Event()
     threading.Thread(target=watch_aria2, args=(stop,), daemon=True).start()
     try:
@@ -221,14 +224,12 @@ class NoSpace(Exception):
     pass
 
 
-def check_space(size, parts):
+def check_space(needed):
     """A film can be many gigabytes, so say at the start if it will not fit."""
     free = shutil.disk_usage(OUT).free
-    # Converting writes a second copy before the downloaded one is removed.
-    needed = size * 2
-    if size and free < needed:
+    if needed and free < needed:
         raise NoSpace(f"Not enough free disk space. This needs about {sizing.readable(needed)} "
-                      f"and there is {sizing.readable(free)}.")
+                      f"and there is {sizing.readable(free)}. Choose a smaller quality, or free some space.")
 
 
 def explain(error):
@@ -343,7 +344,7 @@ def run_shrink(job, root):
     estimate = convert.smaller_size(level, seconds, source.stat().st_size)
     if not estimate:
         raise RuntimeError("This video is already small, so shrinking it would gain little.")
-    check_space(estimate, 1)
+    check_space(estimate)
     job.update(state="Converting", message="Converting...", download=100,
                total_bytes=estimate, final_bytes=estimate, done_bytes=0)
     out = root / "smaller.mp4"
@@ -351,7 +352,7 @@ def run_shrink(job, root):
                           lambda: job["_cancel"]):
         raise RuntimeError("The video could not be converted.")
     target = convert.free(OUT, f"{source.stem} ({level})", ".mp4")
-    shutil.move(out, target)
+    convert.move(out, target)
     size = target.stat().st_size
     job.update(state="Complete", done=True, convert=100, file=str(target), exact=True,
                done_bytes=size, total_bytes=size, final_bytes=0,
@@ -364,6 +365,23 @@ def note(job, source, way, error):
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(error))
     line = f"{source} [{how}] {type(error).__name__}: {text[:300]}"
     job["log"].append(re.sub(r"\?[^\s'\"]+", "?...", line))
+
+
+def sources_of(url, headers, fallbacks):
+    """The page first, then the video streams the browser saw on it."""
+    return [(url, headers)] + [(f["url"], {**headers, **extras(f)[0], "Referer": f.get("referer") or url})
+                               for f in fallbacks]
+
+
+def formats(data, url, headers, cookies):
+    """The size of each quality, for the window and the extension to show before downloading."""
+    fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:4]
+    with tempfile.TemporaryDirectory() as tmp:
+        jar = cookie_file(cookies, Path(tmp) / "cookies.txt") if cookies else None
+        ways = [False] + ([None] if IMPERSONATE else [])
+        attempts = [(u, options(h, jar, way)) for u, h in sources_of(url, headers, fallbacks) for way in ways]
+        OUT.mkdir(parents=True, exist_ok=True)
+        return choices.build(attempts, shutil.disk_usage(OUT).free)
 
 
 def run(job_id):
@@ -380,9 +398,7 @@ def run(job_id):
         url, quality, headers, title = job["page"], job["quality"], job["_headers"], job["title"]
         jar = cookie_file(job["_cookies"], root / "cookies.txt") if job["_cookies"] else None
         # The page first, then the video streams the browser saw on it.
-        sources = [(url, headers)] + [(f["url"], {**headers, **extras(f)[0],
-                                                  "Referer": f.get("referer") or url})
-                                      for f in job["_fallbacks"]]
+        sources = sources_of(url, headers, job["_fallbacks"])
         # Some sites refuse multiple connections, so each is also tried without turbo.
         # Last, look like Chrome to sites that turn other programs away.
         ways = ([True, False] if ARIA2 else [False]) + ([None] if IMPERSONATE else [])
@@ -633,7 +649,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": f"Sign in first at http://{HOST}:{PORT}"}, 401)
         try:
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            url, quality = data["url"], data["quality"]
+            url = data["url"]
+            if self.path == "/formats":
+                assert urlparse(url).scheme in ("http", "https")
+                cookies = [c for c in data.get("cookies", []) if isinstance(c, dict)]
+                try:
+                    return self.send(formats(data, url, extras(data)[0], cookies))
+                except Exception as e:
+                    return self.send({"error": explain(e)[:300]}, 200)
+            quality = data["quality"]
             assert urlparse(url).scheme in ("http", "https")
             assert quality in ("best", "1080", "720", "480", "audio", *convert.SMALLER)
             fallbacks = [f for f in data.get("fallbacks", []) if web_url(f.get("url"))][:4]

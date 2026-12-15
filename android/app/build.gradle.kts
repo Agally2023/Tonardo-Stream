@@ -10,8 +10,8 @@ android {
         applicationId = "com.tornadostream.app"
         minSdk = 29 // Android 10: saving to Downloads needs no storage permission
         targetSdk = 34
-        versionCode = 10
-        versionName = "2.9"
+        versionCode = 11
+        versionName = "3.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // The emulator that tests the app in GitHub needs its own build of the tools.
         if (project.hasProperty("emulator")) ndk { abiFilters += "x86_64" }

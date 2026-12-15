@@ -57,7 +57,7 @@ Merging a pull request into `main` publishes a release when the version in `upda
 Raise it, and the matching numbers in the extension, installer and Android app (the test checks).
 
 ## Use
-- A green honeycomb floats on the video that is playing. Click it and choose a quality or audio only.
+- A green honeycomb floats on the video that is playing. Click it and choose a quality or audio only. Each choice shows what it will weigh, measured before anything is downloaded, and a large movie suggests a smaller one. Drag the honeycomb anywhere on the video; it remembers its place on each site ("Reset button position" in its menu puts it back).
 - Or right-click a link or video and choose **Download this video**.
 - Click the extension icon to choose the quality, or to download a video stream it detected
   on the page (MP4, HLS, DASH). Play the video first. The number on the icon counts them.

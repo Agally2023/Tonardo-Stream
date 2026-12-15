@@ -8,7 +8,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-VERSION = "2.9"
+VERSION = "3.0"
 RELEASES = "https://github.com/Agally2023/Tonardo-Stream/releases/latest"
 API = "https://api.github.com/repos/Agally2023/Tonardo-Stream/releases/latest"
 CAN_INSTALL = os.name == "nt" and getattr(sys, "frozen", False)

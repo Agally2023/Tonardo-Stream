@@ -17,12 +17,12 @@ async function fallbacksFor(tabId, url, page) {
   return found;
 }
 
-async function download(url, quality, extra = {}, tabId, page) {
+async function download(url, quality, extra = {}, tabId, page, path = '/download') {
   quality = quality || (await chrome.storage.local.get('quality')).quality || 'best';
   const fallbacks = await fallbacksFor(tabId, url, page);
   const cookies = await cookiesFor([url, ...fallbacks.map(f => f.url)]);
   try {
-    const r = await fetch(APP + '/download', {
+    const r = await fetch(APP + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userAgent: navigator.userAgent, ...extra, url, quality, fallbacks, cookies })
@@ -119,13 +119,13 @@ chrome.webRequest.onBeforeRequest.addListener(d => {
 }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] });
 chrome.tabs.onRemoved.addListener(forget);
 
-async function downloadStream(tabId, url, quality) {
+async function downloadStream(tabId, url, quality, path) {
   const list = await streams(tabId);
   // Playlists (HLS, DASH) cover the whole video, so they come before single files.
   const s = url ? list.find(s => s.url === url) : list[0];
   if (!s) return { error: 'No video stream found. Play the video, then try again.' };
   const tab = await chrome.tabs.get(tabId);
-  return download(s.url, quality, { referer: s.referer, origin: s.origin, title: tab.title, userAgent: navigator.userAgent });
+  return download(s.url, quality, { referer: s.referer, origin: s.origin, title: tab.title, userAgent: navigator.userAgent }, undefined, undefined, path);
 }
 
 // Sites whose own page address is the one the app can read.
@@ -133,14 +133,14 @@ const SITES = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|faceboo
 const onSite = url => /^https?:/.test(url) && SITES.test(new URL(url).hostname);
 
 // Use the detected playlist when there is one; it is the video the player is loading.
-async function downloadVideo(m, tabId, frameId, tabUrl) {
+async function downloadVideo(m, tabId, frameId, tabUrl, path) {
   // The address of an embedded frame (an overlay, an advert) is often refused on its own.
   const page = frameId > 0 && /^https?:/.test(tabUrl) ? tabUrl : undefined;
-  if (page && onSite(page) && !onSite(m.url)) return download(page, m.quality, {}, tabId);
+  if (page && onSite(page) && !onSite(m.url)) return download(page, m.quality, {}, tabId, undefined, path);
   const stream = m.preferStream && (await streams(tabId)).find(s => s.kind !== 'Video file');
-  if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId, page);
+  if (!stream) return download(m.url, m.quality, { referer: m.referer, title: m.title }, tabId, page, path);
   const tab = await chrome.tabs.get(tabId);
-  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: tab.title }, tabId, page);
+  return download(stream.url, m.quality, { referer: stream.referer, origin: stream.origin, title: tab.title }, tabId, page, path);
 }
 
 // Lets the app show whether the extension is installed and talking to it. The app also
@@ -170,10 +170,15 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       origin: sent.get(m.url)?.origin || '' });
     return;
   }
-  if (m.type === 'download') downloadVideo(m, sender.tab?.id ?? m.tabId, sender.frameId, sender.tab?.url).then(reply);
+  // "sizes" asks the app what each quality would weigh, for the same video and with the same fallbacks.
+  if (m.type === 'download' || m.type === 'sizes') {
+    downloadVideo(m, sender.tab?.id ?? m.tabId, sender.frameId, sender.tab?.url, m.type === 'sizes' ? '/formats' : '/download').then(reply);
+  }
   else if (m.type === 'status') status(m.id).then(reply);
   else if (m.type === 'streams') streams(m.tabId ?? sender.tab.id).then(reply);
-  else if (m.type === 'downloadStream') downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality).then(reply);
+  else if (m.type === 'downloadStream' || m.type === 'streamSizes') {
+    downloadStream(sender.tab?.id ?? m.tabId, m.url, m.quality, m.type === 'streamSizes' ? '/formats' : '/download').then(reply);
+  }
   else return;
   return true; // reply is sent later
 });

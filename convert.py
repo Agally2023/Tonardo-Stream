@@ -2,6 +2,7 @@
 import re
 import shutil
 import subprocess
+import time as clock
 from pathlib import Path
 
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no console flashes on Windows
@@ -18,6 +19,18 @@ def smaller_size(level, seconds, source_bytes):
     _, video, audio = SMALLER[level]
     target = (video + audio) * 125 * (seconds or 0)
     return int(target) if target and source_bytes > target * 1.25 else 0
+
+
+def space_needed(chosen, size, quality, final=0):
+    """The most disk space a download needs at once, in bytes."""
+    if quality == "audio":
+        return int(size * 1.2)
+    if quality in SMALLER and final:
+        return int(size + final)  # the original parts and the smaller copy side by side
+    # One plain mp4 file is only moved. Anything else is copied into a new file first.
+    plain = (len(chosen) == 1 and chosen[0].get("ext") == "mp4" and not chosen[0].get("fragments")
+             and not (chosen[0].get("protocol") or "").startswith(("m3u8", "http_dash")))
+    return int(size * (1.05 if plain else 2))
 
 
 def probe(path):
@@ -117,7 +130,20 @@ def free(folder, name, ext):
     return path
 
 
+def move(source, target):
+    """Move a file. On Windows, a virus scanner or a sync program may hold a big new file for
+    a while, so try again for a minute rather than failing after hours of downloading."""
+    for attempt in range(30):
+        try:
+            shutil.move(source, target)
+            return
+        except PermissionError:
+            if attempt == 29:
+                raise
+            clock.sleep(2)
+
+
 def keep(source, folder, name):
     target = free(folder, name, source.suffix)
-    shutil.move(source, target)
+    move(source, target)
     return target
